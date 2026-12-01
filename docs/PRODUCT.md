@@ -168,13 +168,15 @@ Executable definition of done. All must pass on a clean machine.
 ## 12. Where things live
 
 src/
-  server/        WS server, session state machine
-  agent/         LLM loop, tool schemas, slot filling
+  core/          event log, session state machine, action queue, confirmations
+  server/        WS server, session lifecycle
+  agent/         turn routing, LLM loop, tool schemas, slot filling
   crm/           EspoCRM adapter (selectors + flow), no framework
   voice/         stt.ts, tts.ts
   web/           single page, mic capture, transcript
 tests/           synthetic tests for slot extraction and tool validation
-docs/PRODUCT.md  this file
+docs/PRODUCT.md       this file
+docs/ARCHITECTURE.md  how it is built; behavior here wins if they disagree
 
 ## 13. How to verify
 
