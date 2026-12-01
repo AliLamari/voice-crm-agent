@@ -1,0 +1,185 @@
+# PRODUCT.md — Voice Agent for EspoCRM
+
+## 1. What this is
+
+A small prototype of a voice-driven agent that performs real work in a web app
+through the browser. The user speaks; the agent navigates the app, fills the
+form, asks for confirmation, saves, and verifies the result — out loud.
+
+Target app: EspoCRM public demo, `https://demo.us.espocrm.com/` (English UI,
+one click on "Login"; password is pre-filled). Verified against EspoCRM 10.1.5.
+
+This is a take-home prototype, not a product. One workflow, done end to end,
+with the failure modes handled honestly.
+
+## 2. Who it is for
+
+- A reviewer who opens the app, speaks one sentence, and watches a real contact
+  appear in a real CRM.
+- A developer who reads this file and can run, test, and extend it.
+
+## 3. The one workflow
+
+Create a contact, correct it mid-flight, confirm, save, verify.
+
+User:    Create a contact for John Miller, john@example.com
+Agent:   Opening Contacts. I have John Miller, john@example.com. Save?
+User:    Wait — last name is Müller, not Miller.
+Agent:   Corrected the last name to Müller. Save now?
+User:    Yes.
+Agent:   Saved. I can see the contact, John Müller, john@example.com.
+
+Why this workflow: it exercises navigation, form filling, missing-data
+questions, interruption, confirmation, and result verification. Stage changes
+are easier but demonstrate less.
+
+## 4. Non-goals
+
+Explicitly out of scope. Do not build these:
+
+- Docker, Xvfb, noVNC, remote browser streaming, browser-as-a-service.
+- Deployment, auth, multi-user accounts, databases.
+- A universal crawler or support for other sites.
+- Arbitrary JavaScript execution by the model.
+- Deleting or editing records created by other people.
+- Realtime speech-to-speech as a requirement.
+
+The prototype runs locally: one server, one headful Chromium, one browser tab.
+
+## 5. User-visible behavior
+
+### 5.1 Layout
+
+Single page:
+
+- Microphone button and listening state.
+- Live transcript of the user and the agent.
+- Current step: `Looking at the page`, `Opening the form`, `Filling contact`,
+  `Waiting for confirmation`, `Saving`, `Verifying`.
+- The real Chromium window is visible next to it. No fake animation, no
+  pre-recorded video.
+
+### 5.2 Conversation rules
+
+- The agent asks only for data it cannot infer (at minimum: last name).
+- Before saving it reads back every field it filled and waits for an explicit
+  "yes". "Okay", "sure", "go ahead" count; silence does not.
+- "Wait", "stop", "cancel" aborts at the next checkpoint. A save already in
+  flight is allowed to finish, then reported truthfully.
+- A correction applies only to the named field. It must not restart the whole
+  flow or create a second draft.
+- An unrelated question ("what is a Contact?") is answered from the current
+  page context without losing the draft.
+- The agent never claims success it has not verified. If verification fails, it
+  says what it sees.
+
+### 5.3 States
+
+`IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING → DONE`
+plus `INTERRUPTED` and `FAILED`. Every transition is logged with a timestamp.
+
+## 6. Invariants
+
+1. No save without an explicit confirmation in the current turn.
+2. One browser session per app session; one action at a time (serialized queue).
+3. Known operations use prepared knowledge; every step re-reads the live page
+   before acting. No blind clicking.
+4. Success means the saved record was re-opened and its fields compared. A
+   successful click is not success.
+5. The model chooses among a fixed tool set. No `eval`, no arbitrary selectors
+   from the model, no direct API calls to bypass the UI.
+6. Test records use a unique prefix (`Voice Test <timestamp>`) and are never
+   deleted by the agent.
+
+## 7. Technical shape
+
+- Runtime: Bun (or Node) + TypeScript.
+- Browser: Playwright, `headless: false`, bundled Chromium.
+- UI: one static page + WebSocket; no framework required.
+- Voice: STT → LLM tool calling → TTS. Realtime API is a swap-in later.
+- Session state: in memory.
+
+### 7.1 Tools exposed to the model
+
+| Tool | Purpose |
+|---|---|
+| `openContactForm()` | Navigate to Contacts and open create form |
+| `fillContactField(field, value)` | Fill one field, reject unknown fields |
+| `readDraft()` | Return current form values and missing required fields |
+| `saveDraft()` | Click Save; only allowed after confirmation |
+| `verifyContact(name)` | Re-open the record and compare fields |
+| `cancelDraft()` | Abandon the form without saving |
+
+Each tool validates arguments, has a timeout, and returns structured state plus
+a screenshot path for the log.
+
+### 7.2 Verified selectors (EspoCRM 10.1.5)
+
+- Login: button `Login` (password pre-filled).
+- Contacts: `#Contact`, create button `[data-action="create"]`.
+- Fields: `[data-name="firstName"]`, `[data-name="lastName"]`,
+  `[data-name="emailAddress"]`, `[data-name="phoneNumber"]`.
+- Save: `[data-action="save"]`.
+- Do not match on visible labels: the same instance serves German and English.
+
+## 8. Failure handling
+
+| Failure | Behavior |
+|---|---|
+| STT misheard a name or email | Read back the value; never save on a guess |
+| Field not found / UI changed | Screenshot, stop, report the step that failed |
+| Validation error on save | Read the message, ask for the missing data |
+| Demo reset or session lost | Re-login, re-open Contacts, report that the draft was lost |
+| Browser crash | Fail the session cleanly; no orphan processes |
+| User interrupts during save | Let the save finish, then report the actual state |
+
+## 9. Acceptance criteria
+
+Executable definition of done. All must pass on a clean machine.
+
+1. `bun install && bun run dev` opens the page and a visible Chromium window.
+2. Speaking "Create a contact for John Miller, john@example.com" ends with a
+   saved contact that the agent re-opens and reads back correctly.
+3. "Last name is Müller" before saving changes only the last name; exactly one
+   record exists afterwards.
+4. "Cancel" before saving leaves no record.
+5. An unrelated question mid-flow does not lose the draft.
+6. Killing the browser mid-flow produces a clear error, not a hang.
+7. No save happens without an explicit "yes".
+8. Transcript and step log are visible during the whole run.
+
+## 10. Demo script (90 seconds)
+
+1. Show the page, press the mic.
+2. "Create a contact for John Miller, john@example.com."
+3. Point at the browser filling the form.
+4. Interrupt: "Wait, his last name is Müller."
+5. Confirm: "Yes, save it."
+6. Show the opened record and the spoken verification.
+7. Optionally ask "What is a Contact?" to show context retention.
+
+## 11. Open decisions (defaults chosen)
+
+- Language: English UI and English speech. German demo is avoided.
+- Voice: pipeline first, for debuggability; Realtime only if latency is poor.
+- Record cleanup: none. Unique prefix, no deletes.
+- Public link: not required for acceptance; add only if time remains.
+
+## 12. Where things live
+
+src/
+  server/        WS server, session state machine
+  agent/         LLM loop, tool schemas, slot filling
+  crm/           EspoCRM adapter (selectors + flow), no framework
+  voice/         stt.ts, tts.ts
+  web/           single page, mic capture, transcript
+tests/           synthetic tests for slot extraction and tool validation
+docs/PRODUCT.md  this file
+
+## 13. How to verify
+
+- `bun test` — synthetic, no network: slot extraction, tool argument
+  validation, confirmation gating, correction targeting.
+- `bun run demo` — live run against the public demo; manual, since it mutates
+  shared data.
+- Acceptance checklist in section 9, run manually before recording.

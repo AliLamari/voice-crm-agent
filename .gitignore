@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Playwright artefacts and tool screenshots
+screenshots/
+test-results/
+playwright-report/
+.playwright/
+
+*.log
+
+.DS_Store
