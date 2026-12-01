@@ -2,8 +2,14 @@
   "name": "cedric_demo",
   "type": "module",
   "private": true,
+  "scripts": {
+    "probe": "bun run src/probe.ts",
+    "probe:smoke": "bun run src/probe.ts --smoke",
+    "typecheck": "tsc --noEmit"
+  },
   "devDependencies": {
     "@types/bun": "latest",
+    "playwright": "^1.65.2",
     "typescript": "^5"
   }
 }
