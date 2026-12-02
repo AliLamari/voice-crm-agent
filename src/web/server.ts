@@ -1,0 +1,647 @@
+import type { CDPSession, Page } from "playwright";
+import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
+
+/**
+ * The app shell: the CRM as a full-bleed interactive background.
+ * CDP screencast paints real frames; mouse and keyboard go back through
+ * Playwright so the page sees genuine input. Prints fps, input→frame latency
+ * and CPU, because those numbers decide whether this shape survives.
+ *
+ * The HTTP server starts before Chromium does: otherwise the page cannot even
+ * load until the demo answers, and ten seconds of that look like a hang.
+ */
+
+// One app, one port. Overriding it is not supported: two dev servers on two
+// ports was how a dozen stale instances piled up during the scroll work.
+const PORT = 4173;
+// Stream at the size the card is actually displayed at: encoding 1440x900 for a
+// 1180px card buys nothing but CPU and WS bytes.
+const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1180);
+const STREAM_HEIGHT = Math.round((STREAM_WIDTH / VIEWPORT.width) * VIEWPORT.height);
+const SMOKE = process.argv.includes("--smoke");
+const MAX_SAMPLES = 200;
+
+const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max - 1);
+const p95 = (values: number[]) => {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
+};
+
+let frames = 0;
+let fps = 0;
+let pendingInputAt = 0;
+const latencies: number[] = [];
+const frameTimes: number[] = [];
+const clients = new Set<Bun.ServerWebSocket<unknown>>();
+let frameWaiters: ((at: number) => void)[] = [];
+
+/** Resolves on the next screencast frame, or null if the page stayed static. */
+const nextFrame = (ms = 5000) =>
+  new Promise<number | null>((resolve) => {
+    // On timeout the waiter must leave the list, or a long run keeps stale
+    // resolvers around for frames that nobody waits for.
+    const waiter = (at: number) => {
+      clearTimeout(timer);
+      resolve(at);
+    };
+    const timer = setTimeout(() => {
+      frameWaiters = frameWaiters.filter((entry) => entry !== waiter);
+      resolve(null);
+    }, ms);
+    frameWaiters.push(waiter);
+  });
+
+
+// Browser state is filled by init(), so the page is served immediately.
+let page: Page | null = null;
+let cdp: CDPSession | null = null;
+let session: Awaited<ReturnType<typeof openSession>> | null = null;
+let ready = false;
+
+const broadcast = (data: string) => {
+  for (const ws of clients) ws.send(data);
+};
+
+let server: { stop: () => void };
+try {
+  server = Bun.serve({
+    port: PORT,
+    async fetch(request, upgrade) {
+      const { pathname } = new URL(request.url);
+
+      if (pathname === "/ws") {
+        // Any open page could otherwise connect to this socket and act as the user.
+        const origin = request.headers.get("origin");
+        const allowed = origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`;
+        if (!allowed) return new Response("forbidden", { status: 403 });
+        if (upgrade.upgrade(request)) return;
+        return new Response("websocket upgrade failed", { status: 400 });
+      }
+
+      const file = Bun.file(`${import.meta.dir}/public/index.html`);
+      return new Response(file, { headers: { "content-type": "text/html; charset=utf-8" } });
+    },
+    websocket: {
+      open(ws) {
+        clients.add(ws);
+        ws.send(JSON.stringify({ type: "hello", viewport: VIEWPORT, ready }));
+        if (ready) void seedFrame(ws);
+      },
+      message(_ws, raw) {
+        if (!ready) return;
+        let message: MouseMessage | KeyMessage | HighlightMessage;
+        try {
+          message = JSON.parse(String(raw));
+        } catch {
+          return;
+        }
+
+        if (message.type === "mouse") {
+          // Everything here comes from a browser socket: coerce before use.
+          const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+          const rawX = finite(message.x);
+          const rawY = finite(message.y);
+          if (rawX === null || rawY === null) return;
+          message.x = rawX;
+          message.y = rawY;
+          message.dx = finite(message.dx) ?? 0;
+          message.dy = finite(message.dy) ?? 0;
+
+          if (message.action === "wheel") {
+            // A trackpad reports pixels and passes through untouched; a line-based
+            // wheel is converted with the scroller's own line height, not a guess.
+            const mode = message.mode ?? 0;
+            const scale = mode === 1 ? lineHeight : 1;
+            if (mode === 1) void refreshLineHeight(message.x, message.y);
+            queueWheel(message.x, message.y, (message.dy ?? 0) * scale, (message.dx ?? 0) * scale);
+          } else {
+            enqueue({ coalesce: message.action === "move", run: () => applyMouse(message) });
+          }
+        } else if (message.type === "key") {
+          enqueue({ coalesce: false, run: () => applyKey(message) });
+        } else if (message.type === "highlight") {
+          enqueue({ coalesce: false, run: () => highlight(message.name) });
+        }
+      },
+      close(ws) {
+        clients.delete(ws);
+      },
+    },
+  });
+} catch (error) {
+  // Two dev servers on two ports is how a dozen stale instances piled up.
+  console.error(`port ${PORT} is busy — another instance is already running. Stop it first.`);
+  process.exit(1);
+}
+
+type MouseMessage = {
+  type: "mouse";
+  action: "move" | "down" | "up" | "wheel";
+  x: number;
+  y: number;
+  dy?: number;
+  dx?: number;
+  /** WheelEvent.deltaMode: 0 pixels, 1 lines, 2 pages. Lines need a real height. */
+  mode?: number;
+};
+
+type KeyMessage = { type: "key"; action: "down" | "up"; key: string };
+type HighlightMessage = { type: "highlight"; name: string };
+
+// Input arrives as a burst (down + up in the same millisecond), and Playwright
+// cannot reorder a promise we never awaited: without a queue a click can reach
+// the page as up-before-down. One action at a time — with one exception: a
+// queued pointermove is replaced by a newer one, because replaying every
+// intermediate position costs ~17 ms each and the cursor then trails the hand.
+type InputTask = { coalesce: boolean; run: () => Promise<void> };
+
+const inputQueue: InputTask[] = [];
+let pumping = false;
+let idleWaiters: (() => void)[] = [];
+
+function enqueue(task: InputTask): void {
+  if (task.coalesce) {
+    const last = inputQueue.at(-1);
+    if (last?.coalesce) {
+      inputQueue[inputQueue.length - 1] = task;
+      return;
+    }
+  }
+  inputQueue.push(task);
+  void pumpInput();
+}
+
+async function pumpInput(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  while (inputQueue.length) {
+    const task = inputQueue.shift()!;
+    await task.run().catch(() => {});
+  }
+  pumping = false;
+  const waiters = idleWaiters;
+  idleWaiters = [];
+  for (const waiter of waiters) waiter();
+}
+
+/** Resolves when every queued input has reached the page — used by measurements. */
+const drainInput = (): Promise<void> =>
+  inputQueue.length === 0 && !pumping
+    ? Promise.resolve()
+    : new Promise((resolve) => idleWaiters.push(resolve));
+
+// Wheel deltas are summed instead of queued: a trackpad emits dozens of small
+// deltas per gesture, and dispatching them one by one both builds a backlog and
+// keeps cancelling the scroll animation — which reads as jitter.
+let wheelQueued = false;
+let wheelDelta = 0;
+let wheelDeltaX = 0;
+let wheelAt = { x: 0, y: 0 };
+// Playwright's move and wheel are two CDP round trips (~17 ms each). Repeating
+// the move for an unchanged point doubles the cost per frame and lets a 125 Hz
+// gesture outrun the queue — which then delivers scroll in lurching batches.
+let pointerAt = { x: -1, y: -1 };
+// Line height of the scroller under the pointer, for deltaMode 1 wheels.
+let lineHeight = 16;
+let lineHeightAt = 0;
+
+function queueWheel(x: number, y: number, dy: number, dx: number): void {
+  wheelDelta += dy;
+  wheelDeltaX += dx;
+  wheelAt = { x, y };
+  if (wheelQueued) return;
+
+  wheelQueued = true;
+  enqueue({
+    coalesce: false,
+    run: async () => {
+      const total = wheelDelta;
+      const totalX = wheelDeltaX;
+      wheelDelta = 0;
+      wheelDeltaX = 0;
+      wheelQueued = false;
+      // A horizontal-only gesture has dy === 0; checking dy alone dropped it, and
+      // the accumulated dx was already cleared.
+      if (total !== 0 || totalX !== 0) {
+        await applyMouse({ type: "mouse", action: "wheel", x: wheelAt.x, y: wheelAt.y, dy: total, dx: totalX });
+      }
+    },
+  });
+}
+
+/**
+ * Reads the scroller's line height so a line-based wheel moves the right
+ * distance. The coordinates arrive over the WebSocket, so they are validated and
+ * rounded to integers before they reach a snippet — never pasted as text.
+ */
+async function refreshLineHeight(x: number, y: number): Promise<void> {
+  if (Date.now() - lineHeightAt < 1000) return;
+  const px = Math.round(x);
+  const py = Math.round(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+  lineHeightAt = Date.now();
+  const value = (await requirePage()
+    .evaluate(`(() => {
+      let el = document.elementFromPoint(${px}, ${py});
+      while (el && el !== document.body && el.scrollHeight - el.clientHeight < 60) el = el.parentElement;
+      if (!el) return 0;
+      const style = getComputedStyle(el);
+      const size = parseFloat(style.fontSize) || 16;
+      const ratio = parseFloat(style.lineHeight);
+      return Number.isFinite(ratio) ? ratio : size * 1.2;
+    })()`)
+    .catch(() => 0)) as number;
+  if (value > 4) lineHeight = value;
+}
+
+const requirePage = (): Page => {
+  if (!page) throw new Error("browser not ready");
+  return page;
+};
+
+const requireCdp = (): CDPSession => {
+  if (!cdp) throw new Error("cdp not ready");
+  return cdp;
+};
+
+/** Forwards one pointer event; motion precedes a press so the click lands where the user aimed. */
+async function applyMouse(message: MouseMessage): Promise<void> {
+  const target = requirePage();
+  const x = clamp(message.x, VIEWPORT.width);
+  const y = clamp(message.y, VIEWPORT.height);
+  pendingInputAt = Date.now();
+
+  switch (message.action) {
+    case "move":
+      await target.mouse.move(x, y);
+      pointerAt = { x, y };
+      break;
+    case "down":
+      await target.mouse.move(x, y);
+      pointerAt = { x, y };
+      await target.mouse.down();
+      break;
+    case "up":
+      await target.mouse.up();
+      break;
+    case "wheel":
+      // A plain wheel event per animation frame, with the gesture's deltas
+      // already summed. This is the path a real trackpad takes: exact distance,
+      // Chromium's own smooth scroll, and no gesture overshoot — the synthesized
+      // gesture bounced at the end of every list, which read as "pulls away and
+      // crawls back".
+      if (pointerAt.x !== x || pointerAt.y !== y) {
+        await target.mouse.move(x, y);
+        pointerAt = { x, y };
+      }
+      await target.mouse.wheel(message.dx ?? 0, message.dy ?? 0);
+      break;
+  }
+}
+
+async function applyKey(message: KeyMessage): Promise<void> {
+  const target = requirePage();
+  const key = message.key === " " ? "Space" : message.key;
+  if (!key || key === "Dead" || key === "Unidentified") return;
+  pendingInputAt = Date.now();
+  try {
+    if (message.action === "down") await target.keyboard.down(key);
+    else await target.keyboard.up(key);
+  } catch {
+    // Layout-dependent key names never reach the page; nothing to report.
+  }
+}
+
+/** Draws the agent cursor target without touching the CRM's own DOM. */
+async function highlight(name: string): Promise<void> {
+  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name)) return;
+  const box = await requirePage()
+    .locator(`[data-name="${name}"]`)
+    .first()
+    .boundingBox()
+    .catch(() => null);
+  broadcast(JSON.stringify({ type: "box", name, box }));
+}
+
+const startScreencast = () =>
+  requireCdp().send("Page.startScreencast", {
+    format: "jpeg",
+    quality: 90,
+    maxWidth: STREAM_WIDTH,
+    maxHeight: STREAM_HEIGHT,
+    everyNthFrame: 1,
+    maxFramesInFlight: 1,
+    sendLastFrame: true,
+  });
+
+/**
+ * The screencast is change-driven: a static page emits nothing, so a client that
+ * connects while nothing moves would stare at a black canvas. Seed it once.
+ */
+async function seedFrame(ws: Bun.ServerWebSocket<unknown>): Promise<void> {
+  const shot = await requireCdp()
+    .send("Page.captureScreenshot", { format: "jpeg", quality: 60 })
+    .catch(() => null);
+  if (shot) ws.send(Buffer.from(shot.data, "base64"));
+}
+
+/**
+ * Brings the browser up: launch, login, screencast. Runs after the server is
+ * listening, so the page shows "starting browser" instead of nothing.
+ */
+async function init(): Promise<void> {
+  const started = Date.now();
+  session = await openSession();
+  page = session.page;
+  console.log(`launched in ${Date.now() - started}ms`);
+
+  // The card must show what the page shows, and the page must not invent an
+  // elastic edge the visitor did not ask for: headless Chromium's own pull is a
+  // 2-8 px twitch that reads as a glitch. `overscroll-behavior` is the browser's
+  // own switch for it, so no pixels are faked anywhere.
+  // Turn off the elastic edge per axis, and only on elements that really scroll
+  // along that axis. A blanket `* { overscroll-behavior: none }` also kills
+  // scroll chaining, so a wheel landing on a non-scrolling overlay never reaches
+  // the panel behind it. `-x` and `-y` are independent, so a vertical-only
+  // scroller keeps passing horizontal wheels to its parent.
+  const disableElasticEdge = `(() => {
+    const STYLE_ID = 'no-elastic-edge';
+    // Reads the element once and keeps both tags honest: a panel that stops
+    // scrolling must lose its tag, or its children can no longer chain through it.
+    const tagAxes = (el) => {
+      if (!el || el.nodeType !== 1) return { x: false, y: false };
+      // The root is tagged once at install and never untagged: the wheel walk
+      // reaches body on every gesture and would otherwise strip it.
+      if (el === document.documentElement || el === document.body) return { x: true, y: true };
+      const style = getComputedStyle(el);
+      const x = (style.overflowX === 'auto' || style.overflowX === 'scroll')
+        && el.scrollWidth > el.clientWidth + 1;
+      const y = (style.overflowY === 'auto' || style.overflowY === 'scroll')
+        && el.scrollHeight > el.clientHeight + 1;
+      if (x) el.setAttribute('data-no-elastic-x', ''); else el.removeAttribute('data-no-elastic-x');
+      if (y) el.setAttribute('data-no-elastic-y', ''); else el.removeAttribute('data-no-elastic-y');
+      return { x, y };
+    };
+    const install = () => {
+      if (!document.getElementById(STYLE_ID)) {
+        const style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent =
+          '[data-no-elastic-x] { overscroll-behavior-x: none !important; }' +
+          '[data-no-elastic-y] { overscroll-behavior-y: none !important; }';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      // The root always gets both: a dashboard has no range, but list views do,
+      // and a horizontal swipe there would navigate away.
+      document.documentElement.setAttribute('data-no-elastic-x', '');
+      document.documentElement.setAttribute('data-no-elastic-y', '');
+      if (document.body) {
+        document.body.setAttribute('data-no-elastic-x', '');
+        document.body.setAttribute('data-no-elastic-y', '');
+      }
+    };
+    // Each axis chains independently: walk up until a scroller is found for
+    // both, tagging whatever actually scrolls on the way.
+    addEventListener('wheel', (event) => {
+      let needX = event.deltaX !== 0;
+      let needY = event.deltaY !== 0;
+      let node = event.target;
+      for (let depth = 0; node && node !== document.documentElement && depth < 15; depth += 1) {
+        const axes = tagAxes(node);
+        needX = needX && !axes.x;
+        needY = needY && !axes.y;
+        if (!needX && !needY) return;
+        node = node.parentElement;
+      }
+    }, { capture: true, passive: true });
+    addEventListener('scroll', (event) => tagAxes(event.target), { capture: true, passive: true });
+    if (document.head) install();
+    else document.addEventListener('DOMContentLoaded', install, { once: true });
+  })()`;
+  await page.context().addInitScript(disableElasticEdge).catch(() => {});
+  await page.evaluate(disableElasticEdge).catch(() => {});
+
+  cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.enable");
+
+  cdp.on("Page.screencastFrame", async (event) => {
+    frames += 1;
+    const at = Date.now();
+    frameTimes.push(at);
+    if (frameTimes.length > 300) frameTimes.shift();
+    if (pendingInputAt) {
+      latencies.push(at - pendingInputAt);
+      if (latencies.length > MAX_SAMPLES) latencies.shift();
+      pendingInputAt = 0;
+    }
+    const waiters = frameWaiters;
+    frameWaiters = [];
+    for (const waiter of waiters) waiter(at);
+    const jpeg = Buffer.from(event.data, "base64");
+    for (const ws of clients) ws.send(jpeg);
+    try {
+      await cdp!.send("Page.screencastFrameAck", { sessionId: event.sessionId });
+    } catch (error) {
+      // Without the ack the stream stops for good, so it must never pass silently.
+      console.log("screencast ack failed:", (error as Error).message);
+    }
+  });
+
+  // Metrics downscale before the stream starts: the resize itself repaints, so
+  // the first frame arrives at the pinned size instead of the window's.
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: VIEWPORT.width,
+    height: VIEWPORT.height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  // Stream before logging in: the demo takes tens of seconds to answer, and a
+  // blank card for that long looks broken. The login is then visible on screen.
+  await startScreencast();
+  ready = true;
+  console.log(`streaming in ${Date.now() - started}ms`);
+  for (const ws of clients) void seedFrame(ws);
+
+  const loginAt = Date.now();
+  await ensureLoggedIn(page);
+  console.log(`logged in in ${Date.now() - loginAt}ms: ${page.url()}`);
+}
+
+/**
+ * Rolling stats. FPS is counted per second, input→frame keeps the last 200
+ * samples, CPU is this process only (Chromium is a separate one) and is
+ * reported so the server does not flatter itself.
+ */
+let cpuBase = process.cpuUsage();
+setInterval(() => {
+  fps = frames;
+  frames = 0;
+}, 1000);
+
+let ticks = 0;
+setInterval(() => {
+  ticks += 1;
+  if (ticks % 5 !== 0) return;
+  const cpu = process.cpuUsage(cpuBase);
+  cpuBase = process.cpuUsage();
+  const percent = Math.round(((cpu.user + cpu.system) / 1000 / 5000) * 100);
+  console.log(
+    `fps=${fps} p95=${p95(latencies)}ms samples=${latencies.length} clients=${clients.size} cpu=${percent}%`,
+  );
+}, 1000);
+
+const shutdown = async (): Promise<void> => {
+  server.stop();
+  await session?.close().catch(() => {});
+  session = null;
+};
+
+process.on("SIGINT", () => {
+  void shutdown().then(() => process.exit(0));
+});
+process.on("SIGTERM", () => {
+  void shutdown().then(() => process.exit(0));
+});
+
+if (SMOKE) {
+  let exitCode = 0;
+  try {
+    await init();
+    const target = requirePage();
+    const checks: { name: string; ok: boolean; detail: string }[] = [];
+    const check = (name: string, ok: boolean, detail: string) => checks.push({ name, ok, detail });
+
+    // The dashlets need 30-40 s on this demo; the menu appears with the shell.
+    const link = target.locator('a[href="#Contact"]').first();
+    const appeared = await link
+      .waitFor({ state: "visible", timeout: 45_000 })
+      .then(() => true)
+      .catch(() => false);
+    check("login", appeared, appeared ? "menu visible" : "menu never appeared");
+
+    // The scroller under the wheel point, read and reset through the same node:
+    // measuring "the largest scroller" let the check pass while another panel was
+    // being scrolled.
+    const pointScroller = `(() => {
+      let node = document.elementFromPoint(538, 290);
+      while (node && node !== document.documentElement) {
+        if (node.scrollHeight - node.clientHeight > 20) return node;
+        node = node.parentElement;
+      }
+      return null;
+    })()`;
+    const scrollTop = () =>
+      target.evaluate(`(() => { const el = ${pointScroller}; return el ? el.scrollTop : -1; })()`) as Promise<number>;
+    const resetTop = () =>
+      target.evaluate(`(() => { const el = ${pointScroller}; if (el) el.scrollTop = 0; })()`) as Promise<void>;
+    const elasticTagged = () =>
+      target.evaluate(`(() => { const el = ${pointScroller}; return Boolean(el && el.hasAttribute('data-no-elastic-y')); })()`) as Promise<boolean>;
+
+    let panelReady = false;
+    for (let i = 0; i < 45 && !panelReady; i += 1) {
+      if ((await scrollTop()) >= 0) panelReady = true;
+      else await Bun.sleep(1000);
+    }
+    check("panel ready", panelReady, panelReady ? "scroller under the wheel point" : "never appeared");
+
+    await resetTop();
+    await Bun.sleep(400);
+    const beforeScroll = await scrollTop();
+
+    // 30 events of 20 px over ~480 ms: the panel has 594 px of travel, so the
+    // gesture keeps moving for its whole length instead of hitting the end early.
+    frameTimes.length = 0;
+    const scrollStart = Date.now();
+    for (let i = 0; i < 30; i += 1) {
+      queueWheel(538, 290, 20, 0);
+      await Bun.sleep(16);
+    }
+    await drainInput();
+    const scrollEnd = Date.now();
+    await Bun.sleep(500);
+
+    const scrolled = frameTimes.filter((at) => at >= scrollStart && at <= scrollEnd);
+    const gaps = scrolled.slice(1).map((at, i) => at - scrolled[i]!);
+    const sortedGaps = [...gaps].sort((a, b) => a - b);
+    const median = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 0;
+    const maxGap = Math.max(0, ...gaps);
+    const moved = (await scrollTop()) - beforeScroll;
+
+    check("scroll moves", moved > 0, `${beforeScroll} -> ${beforeScroll + moved} px`);
+    check("scroll frames", scrolled.length >= 15, `${scrolled.length} frames (need 15)`);
+    check("scroll gap", maxGap < 120, `max gap ${maxGap} ms (need < 120)`);
+
+    // Still on the same panel: sampled before the navigation below, or it would
+    // measure a different page.
+    const tail: number[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      tail.push(await scrollTop());
+      await Bun.sleep(50);
+    }
+    const backward = tail.slice(1).reduce((worst, value, i) => Math.min(worst, value - tail[i]!), 0);
+    check("no overscroll", Math.round(backward) === 0, `backward ${Math.round(backward)} px`);
+    check("edge disabled", await elasticTagged(), "scroller tagged data-no-elastic-y");
+
+    // The click must go through the real input path, and must actually navigate:
+    // the profile keeps the last URL, so "contains #Contact" passes without a click.
+    const urlBefore = target.url();
+    let clickFrame: number | null = null;
+    let clickAt = 0;
+    const box = appeared ? await link.boundingBox() : null;
+    if (box) {
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      clickAt = Date.now();
+      await applyMouse({ type: "mouse", action: "move", x, y });
+      await applyMouse({ type: "mouse", action: "down", x, y });
+      await applyMouse({ type: "mouse", action: "up", x, y });
+      clickFrame = await nextFrame(5000);
+      await Bun.sleep(1500);
+    }
+    const clickMs = clickFrame ? clickFrame - clickAt : null;
+    check(
+      "click",
+      target.url().includes("#Contact") && target.url() !== urlBefore,
+      `url ${target.url()} after ${clickMs ?? "no"} ms`,
+    );
+    check("click latency", clickMs !== null && clickMs < 300, `${clickMs ?? "none"} ms (need < 300)`);
+
+    const required = ["name", "emailAddress", "phoneNumber"];
+    const present: string[] = [];
+    for (const name of required) {
+      if (await target.locator(`[data-name="${name}"]`).count()) present.push(name);
+    }
+    check("form fields", present.length === required.length, `found ${present.join(",") || "none"}`);
+
+    console.log(
+      `scroll: start=${beforeScroll} end=${beforeScroll + moved} frames=${scrolled.length} ` +
+        `maxGap=${maxGap}ms median=${median}ms backward=${Math.round(backward)}px`,
+    );
+    for (const entry of checks) {
+      console.log(`${entry.ok ? "ok  " : "FAIL"} ${entry.name}: ${entry.detail}`);
+    }
+    const failed = checks.filter((entry) => !entry.ok);
+    console.log(`smoke: ${failed.length ? `FAIL (${failed.length} of ${checks.length})` : `PASS (${checks.length} checks)`}`);
+    exitCode = failed.length ? 1 : 0;
+  } catch (error) {
+    // A crash is a failed gate, and must still close the browser.
+    console.error(`smoke: FAIL — ${(error as Error).message.split("\n")[0]}`);
+    exitCode = 1;
+  } finally {
+    await shutdown().catch(() => {});
+    process.exit(exitCode);
+  }
+}
+
+console.log(`server up in ${Math.round(performance.now())}ms: http://localhost:${PORT}`);
+console.log(
+  "open that URL — the Chromium tab is the browser being streamed, not the UI. " +
+    "HEADFUL=1 keeps it on screen, otherwise only the page matters.",
+);
+
+init().catch((error) => {
+  console.error("browser failed to start:", error);
+  broadcast(JSON.stringify({ type: "error", message: (error as Error).message }));
+});

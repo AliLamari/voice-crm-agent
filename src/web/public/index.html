@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>CRM probe</title>
+    <title>CRM</title>
     <style>
       :root {
         color-scheme: dark;
@@ -20,12 +20,17 @@
         font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         display: flex;
         flex-direction: column;
+        /* The card is the only thing allowed to scroll; a page-level scroll here
+           would fight the CRM's own scrolling and make gestures look doubled. */
+        overflow: hidden;
+        overscroll-behavior: none;
       }
       header {
         display: flex;
         align-items: center;
         gap: 16px;
-        padding: 6px 12px;
+        height: 32px;
+        padding: 0 12px;
         border-bottom: 1px solid var(--line);
         color: var(--muted);
       }
@@ -34,8 +39,15 @@
       @keyframes pulse { 50% { opacity: 0.35; } }
       @media (prefers-reduced-motion: reduce) { header .dot.live { animation: none; } }
       header .stats { margin-left: auto; }
-      main { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
-      .stage { position: relative; width: 100%; max-width: calc(100vh * 1.6); aspect-ratio: 16 / 10; }
+      main { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+      .stage {
+        position: relative;
+        /* Fits the card inside the available box on both axes: width comes from
+           the height budget, and min() keeps it inside the viewport width. */
+        width: min(100%, calc((100dvh - 33px) * 1.6));
+        aspect-ratio: 16 / 10;
+        overscroll-behavior: contain;
+      }
       canvas { display: block; width: 100%; height: 100%; background: #000; cursor: default; }
       canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
       .overlay { position: absolute; inset: 0; pointer-events: none; }
@@ -76,7 +88,13 @@
       let viewport = { width: 1440, height: 900 };
       let frames = 0;
       let lastMetricAt = performance.now();
-      let pendingMarks = [];
+      // Decoding is async, so two frames can finish out of order and paint an
+      // older image over a newer one. The sequence number drops the stale one.
+      let decodeSeq = 0;
+      let drawnSeq = 0;
+
+      let lastFrameAt = 0;
+      let worstGap = 0;
 
       /** CSS pixels → CRM viewport pixels; the canvas keeps the frame's aspect ratio. */
       function toPage(event) {
@@ -96,8 +114,7 @@
         socket.binaryType = "blob";
 
         socket.onopen = () => {
-          state.textContent = "live";
-          state.classList.remove("drop");
+          state.textContent = "waiting for browser…";
         };
         socket.onclose = () => {
           state.textContent = "disconnected — last frame, browser may be gone";
@@ -106,16 +123,24 @@
         };
         socket.onmessage = async (event) => {
           if (event.data instanceof Blob) {
+            const seq = ++decodeSeq;
             const bitmap = await createImageBitmap(event.data);
+            if (seq < drawnSeq) return;
+            drawnSeq = seq;
             if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
               canvas.width = bitmap.width;
               canvas.height = bitmap.height;
             }
             ctx.transferFromImageBitmap(bitmap);
+            // The longest gap in the second is what a hand feels as a stutter;
+            // an average fps hides it.
+            const now = performance.now();
+            if (lastFrameAt) worstGap = Math.max(worstGap, now - lastFrameAt);
+            lastFrameAt = now;
             frames += 1;
-            if (pendingMarks.length) {
-              const now = performance.now();
-              pendingMarks = pendingMarks.filter((mark) => now - mark < 2000);
+            if (state.textContent !== "live") {
+              state.textContent = "live";
+              state.classList.remove("drop");
             }
             return;
           }
@@ -124,6 +149,9 @@
             viewport = message.viewport;
           } else if (message.type === "box") {
             drawBox(message.box);
+          } else if (message.type === "error") {
+            state.textContent = `browser failed: ${message.message}`;
+            state.classList.add("drop");
           }
         };
       }
@@ -169,9 +197,38 @@
         send({ type: "mouse", action: "up", ...toPage(event) });
       });
 
-      canvas.addEventListener("wheel", (event) => {
+      // Trackpad gestures arrive as dozens of small deltas, sometimes faster
+      // than the frame rate. Summing them per frame reproduces what Chromium
+      // would receive from a physical trackpad and keeps the scroll exact.
+      let wheelDelta = 0;
+      let wheelDeltaX = 0;
+      let wheelMode = 0;
+      let wheelPoint = null;
+      let wheelFrame = 0;
+      const stage = document.querySelector(".stage");
+      stage.addEventListener("wheel", (event) => {
         event.preventDefault();
-        send({ type: "mouse", action: "wheel", ...toPage(event), dy: event.deltaY });
+        const rect = canvas.getBoundingClientRect();
+        const insideX = event.clientX >= rect.left && event.clientX <= rect.right;
+        const insideY = event.clientY >= rect.top && event.clientY <= rect.bottom;
+        if (!insideX || !insideY) return;
+        // Send the browser's own value, fraction included: lines are converted on
+        // the server, which knows the real line height of the scroller. Rounding
+        // here lost up to half a pixel per frame and turned trackpad gestures
+        // into whole-pixel steps.
+        wheelDelta += event.deltaY;
+        wheelDeltaX += event.deltaX;
+        wheelMode = event.deltaMode;
+        wheelPoint = event;
+        if (wheelFrame) return;
+        wheelFrame = requestAnimationFrame(() => {
+          wheelFrame = 0;
+          if (!wheelDelta && !wheelDeltaX) return;
+          if (!wheelPoint) return;
+          send({ type: "mouse", action: "wheel", ...toPage(wheelPoint), dy: wheelDelta, dx: wheelDeltaX, mode: wheelMode });
+          wheelDelta = 0;
+          wheelDeltaX = 0;
+        });
       }, { passive: false });
 
       // Keyboard goes to the CRM only while the view has focus, and text fields
@@ -194,7 +251,13 @@
         frames = 0;
         lastMetricAt = now;
         // A static page legitimately emits no frames; say "idle", not "0 fps".
-        stats.textContent = state.textContent === "live" ? (fps > 0 ? `fps ${fps}` : "idle") : state.textContent;
+        stats.textContent =
+          state.textContent === "live"
+            ? fps > 0
+              ? `fps ${fps} · maxgap ${Math.round(worstGap)}ms`
+              : "idle"
+            : state.textContent;
+        worstGap = 0;
       }, 1000);
 
       connect();

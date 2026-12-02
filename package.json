@@ -3,8 +3,9 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "probe": "bun run src/probe.ts",
-    "probe:smoke": "bun run src/probe.ts --smoke",
+    "dev": "bun --watch src/web/server.ts",
+    "start": "bun run src/web/server.ts",
+    "smoke": "bun run src/web/server.ts --smoke",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
