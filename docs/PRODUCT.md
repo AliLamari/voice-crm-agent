@@ -44,20 +44,30 @@ Explicitly out of scope. Do not build these:
 - Deleting or editing records created by other people.
 - Realtime speech-to-speech as a requirement.
 
-The prototype runs locally: one server, one headful Chromium, one browser tab.
+The prototype runs locally: one server, one Chromium (headless by default, `HEADFUL=1` to watch it), one browser tab.
 
 ## 5. User-visible behavior
 
 ### 5.1 Layout
 
-Single page:
+Single page, dark shell, two regions:
 
-- Microphone button and listening state.
-- Live transcript of the user and the agent.
+- **The CRM itself**, streaming live into a rounded card that fills the left
+  side. It is the real browser at real speed — every click and keystroke goes
+  to the real app, nothing is a recording or an animation. The visible Chromium
+  window is this page, not a second window.
+- **The agent rail** on the right: state with elapsed time (`Listening 0:19`),
+  the running transcript, contextual chips for what the agent can do next
+  ("You opened Contacts"), a text field as an alternative to speech, and the
+  pause / microphone / end controls.
+
+Also on the page:
+
 - Current step: `Looking at the page`, `Opening the form`, `Filling contact`,
   `Waiting for confirmation`, `Saving`, `Verifying`.
-- The real Chromium window is visible next to it. No fake animation, no
-  pre-recorded video.
+
+Visual reference: `https://supercedric.com/d/acme-2` — the layout, spacing and
+tone, not the branding.
 
 ### 5.2 Conversation rules
 
@@ -94,7 +104,11 @@ plus `INTERRUPTED` and `FAILED`. Every transition is logged with a timestamp.
 ## 7. Technical shape
 
 - Runtime: Bun (or Node) + TypeScript.
-- Browser: Playwright, `headless: false`, bundled Chromium.
+- Browser: Playwright, one bundled Chromium (headless by default), one tab.
+- Display: the app's screen is streamed into a canvas with CDP
+  `Page.startScreencast`; pointer and keyboard events go back through
+  Playwright, so the streamed card is genuinely interactive. No second window
+  for the reviewer to chase.
 - UI: one static page + WebSocket; no framework required.
 - Voice: STT → LLM tool calling → TTS. Realtime API is a swap-in later.
 - Session state: in memory.
@@ -137,7 +151,8 @@ a screenshot path for the log.
 
 Executable definition of done. All must pass on a clean machine.
 
-1. `bun install && bun run dev` opens the page and a visible Chromium window.
+1. `bun install && bun run dev` serves the page on `127.0.0.1:4173` and drives a
+   Chromium (headless by default; `HEADFUL=1` shows the window).
 2. Speaking "Create a contact for John Miller, john@example.com" ends with a
    saved contact that the agent re-opens and reads back correctly.
 3. "Last name is Müller" before saving changes only the last name; exactly one
@@ -168,20 +183,23 @@ Executable definition of done. All must pass on a clean machine.
 ## 12. Where things live
 
 src/
-  core/          event log, session state machine, action queue, confirmations
-  server/        WS server, session lifecycle
-  agent/         turn routing, LLM loop, tool schemas, slot filling
-  crm/           EspoCRM adapter (selectors + flow), no framework
-  voice/         stt.ts, tts.ts
-  web/           single page, mic capture, transcript
-tests/           synthetic tests for slot extraction and tool validation
+  web/             the foundation; nothing here knows about the LLM
+    server.ts        HTTP, WebSocket, screencast, input queue
+    crm/             EspoCRM adapter: session, snapshot, actions
+    public/          our page: canvas, later the transcript and mic
+  core/            event log, session state machine, confirmations, tool contracts
+  voice/           stt.ts, tts.ts
+tests/             (planned) synthetic tests for slot extraction and tool validation
 docs/PRODUCT.md       this file
 docs/ARCHITECTURE.md  how it is built; behavior here wins if they disagree
 
 ## 13. How to verify
 
-- `bun test` — synthetic, no network: slot extraction, tool argument
-  validation, confirmation gating, correction targeting.
-- `bun run demo` — live run against the public demo; manual, since it mutates
-  shared data.
+- `bun run typecheck` — types.
+- `bun run smoke` — the gate for the display/input layer: drives a real click and
+  a real wheel gesture, exits non-zero unless every check passes (frames, frame
+  gaps, no overscroll, click latency, form fields).
+- `bun run dev` — the live app on `127.0.0.1:4173`.
+- Synthetic tests for the agent logic (slot extraction, tool validation,
+  confirmation gating) do not exist yet; they land with `core/`.
 - Acceptance checklist in section 9, run manually before recording.

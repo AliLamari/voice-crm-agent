@@ -23,7 +23,7 @@ they disagree, PRODUCT.md is right and this file is buggy.
 
 ## 2. Runtime shape
 
-One Bun process. One Playwright Chromium (headful, bundled, one tab). One
+One Bun process. One Playwright Chromium (headless by default, bundled, one tab). One
 static page served by the same process. One browser lock.
 
 ```
@@ -41,6 +41,111 @@ browser mic ──VAD──▶ utterance wav ──▶ STT ──▶ TurnRouter
                              ├──▶ EventLog ──▶ WebSocket ──▶ UI (transcript, step, debug)
                              └──▶ SpeechComposer ──▶ TTS ──▶ browser audio
 ```
+
+### Display layer (verified)
+
+The card that shows the CRM is a canvas fed by CDP, not an iframe: the demo
+answers with `x-frame-options: DENY` and `frame-ancestors 'self'`, so embedding
+is blocked by the site itself.
+
+- Viewport is pinned with `Emulation.setDeviceMetricsOverride` to 1440×900 at
+  `deviceScaleFactor: 1`, so canvas CSS pixels map to page pixels with a single
+  ratio no matter how the card is laid out.
+- `Page.startScreencast` with jpeg quality 90 (60 for the seed frame),
+  `maxFramesInFlight: 1`,
+  `sendLastFrame: true`. The ack after each send is load-bearing: one missing
+  ack stalls the stream permanently.
+- The screencast is **change-driven** — a static page emits no frames. A client
+  that connects onto an idle screen is seeded with one
+  `Page.captureScreenshot` frame, otherwise it stares at a black canvas.
+- Input returns through `page.mouse` / `page.keyboard`, serialized in a chain:
+  `pointerdown` and `pointerup` arrive in the same tick, and an unawaited pair
+  reaches the page as up-before-down — a click that never happens.
+- Agent cursor targets come from `boundingBox()` of `[data-name=...]` and are
+  drawn in our own SVG overlay. The CRM's DOM is touched only to turn off the
+  browser's elastic edge: one `<style>` element plus `data-no-elastic-x/-y`
+  attributes on scrollers (see below). No layout is altered, no element moved.
+- Launch seam: `BROWSER_CDP_URL` switches to `connectOverCDP` for a remote
+  browser; nothing downstream changes.
+
+`bun run smoke` is the gate for this layer: it drives a real click through the
+input queue, scrolls a panel from its top, and exits non-zero unless every check
+passes: menu visible, panel scroller present, scrolled > 0 px, ≥ 15 frames inside
+the gesture window, max frame gap < 120 ms, no backward step, the edge rule
+applied to that scroller, the click changed the URL, click→frame < 300 ms, the
+three contact fields exist. A crash still closes the browser and exits 1. Two consecutive runs on EU: 30 and 29 frames,
+max gap 18–22 ms, click→frame 80 ms, both PASS, no orphan Chromium.
+
+### Scrolling (verified)
+
+Three anchors were used, because `scrollTop` alone hides the compositor's
+overscroll entirely: the scroller's `scrollTop`, the document's `scrollY`, and the
+pixel shift of the panel inside the streamed frames.
+
+- Wheel deltas are forwarded untouched: fractional `deltaY` and `deltaMode`.
+  Line mode is converted on the server with the scroller's real `line-height`
+  (22 px in EspoCRM; the old hardcoded 16 px lost a quarter of the distance).
+  Verified: 60 events × 4.4 px = 264 px exactly; 12 lines = 264 px.
+- A gesture is delivered as one wheel event per animation frame with the deltas
+  summed, and nothing waits for an acknowledgement: queue depth stays at 1, wait
+  3–17 ms, and the position curve matches a physical trackpad (84 frames over
+  877 px at normal speed, no backward steps).
+- The page never scrolls under a panel: `scrollY` stays 0 and the wheel does not
+  chain. Hit testing follows the rendered content.
+
+The module layout and its dependency rules are in §12.
+
+### Rubber band: deliberately absent
+
+Chromium's elastic edge is compositor physics driven by real input gestures.
+Measured here:
+
+- With the wheel injected over CDP, an inner panel pulls 2.4–8.5 px depending on
+  how the same distance is split into events, and the body pulls about 2 px.
+- `overscroll-behavior: none` drops that to exactly 0, which identifies it as the
+  browser's own effect.
+- A native `Input.synthesizeScrollGesture` at an inner panel's edge produces no
+  animation at all (2 frames, 0 px). The gesture path is not reachable either —
+  it did not scroll the panel.
+- A finger-written elastic layer was built, tuned, and removed: it matched
+  Chromium's own curve (peak 19 px at 276 ms vs the reference 16 px at 270 ms,
+  settling by 676 ms vs 700 ms) and still read as wrong in the card, because the
+  behaviour it imitates never exists in headless Chromium in the first place.
+
+Decision: no fabricated edge. The card shows exactly what the browser renders;
+a headless browser simply has no rubber band to show.
+
+The page turns the effect off with `overscroll-behavior-x` / `-y: none`, but the
+rule is applied per element and per axis, never with `*`:
+
+- `* { overscroll-behavior: none }` also disables **scroll chaining** on every
+  scroll container on the page, body included. Per-element tagging keeps the rule
+  where it is wanted and leaves the chain intact. The reported symptom ("scrolls
+  only over an event", "only from the right edge") is what prompted this split;
+  it was not reproduced in a controlled measurement, so the causal link between
+  the two stays unproven — the split is right on its own merits either way.
+- The root (`html`, `body`) gets the attribute unconditionally, even with a zero
+  scroll range — a dashboard does not scroll, but list views do.
+- Every other element is tagged when a wheel targets it or when it fires `scroll`,
+  but only if it actually has something to scroll on that axis. The two axes are
+  tagged separately (`data-no-elastic-x`, `data-no-elastic-y`) because
+  `overscroll-behavior-x` and `-y` are independent: a vertical-only panel keeps
+  passing horizontal wheels to its parent.
+- "Can it scroll" is not a property of the element; it is
+  `(overflowY is auto|scroll) && scrollHeight > clientHeight + 1`, and the same
+  for the horizontal axis. The `+1` absorbs rounding, nothing more.
+- Tags are removed when an element stops scrolling, otherwise its children could
+  no longer chain through an emptied panel.
+
+Verified after the change: calendar empty area 0→291 px, My Activities 0→200,
+My Cases 0→89, while the body and every panel report `overscroll-behavior-x` and
+`-y: none`. The one dead spot found (a day-grid overlay with no scrollable ancestor)
+is dead in a real browser too.
+
+Axis matrix on a synthetic page (100 % deterministic): a vertical-only panel
+scrolls on `dy` and passes `dx` to a horizontally scrolling parent; a
+horizontal-only parent passes `dy` to the page; the page itself scrolls on `dy`.
+`deltaX` is forwarded end to end, so horizontal wheels are no longer dropped.
 
 ## 3. Event log
 
@@ -232,14 +337,26 @@ Inherited from PRODUCT.md §8, mapped to code:
 ## 12. Modules
 
 ```
-src/core/     events.ts, session.ts, stateMachine.ts, queue.ts, confirmation.ts
-src/agent/    router.ts (L0), gate.ts (L1), llm.ts (L2), tools.ts, speech.ts
-src/crm/      selectors.ts, snapshot.ts, adapter.ts
-src/voice/    stt.ts, tts.ts, vad.ts (client), cache.ts
-src/server/   index.ts, ws.ts, config.ts, log.ts
-src/web/      index.html, app.js, mic.js
-tests/        router.test.ts, confirmation.test.ts, tools.test.ts, stateMachine.test.ts
+src/web/            the foundation: transport, the CRM adapter, our own page
+  server.ts           HTTP + WebSocket + screencast + input queue
+  crm/browser.ts      Chromium session, profile, login, page-level rules
+  crm/snapshot.ts     semantic snapshot of a page            (step 2)
+  crm/actions.ts      typed actions: click, fill, scrollIntoView  (step 3)
+  public/index.html   our page: canvas, later the agent rail
+src/core/           everything LLM: event log, draft/revision/confirmation, tool contracts
+src/voice/          stt.ts, tts.ts, vad.ts (client), cache.ts
+tests/              router.test.ts, confirmation.test.ts, tools.test.ts, stateMachine.test.ts
 ```
+
+The split is by dependency direction, not by layer name:
+
+- `server.ts` may import `crm/`; `crm/` never imports the server.
+- `core/` imports nothing from `web/`. Tool *contracts* live there; the EspoCRM
+  implementations of those tools live in `crm/actions.ts`.
+- `public/` is what the browser receives; nothing in it knows about EspoCRM.
+
+That is what makes the foundation stable: the agent can be built, replaced or
+re-tuned inside `core/` without touching the transport or the page.
 
 Interfaces `Stt`, `Tts`, `Llm`, `CrmAdapter` are the only seams. Swapping in a
 Realtime speech-to-speech API replaces `voice/*` plus the turn routing entry
@@ -254,8 +371,18 @@ STT_MODEL, STT_LANGUAGE=en
 GATE_MODEL          # L1 small model
 AGENT_MODEL         # L2 tool-calling model
 TTS_MODEL, TTS_VOICE
-CRM_BASE_URL=https://demo.us.espocrm.com/
+CRM_BASE_URL=https://demo.eu.espocrm.com/   # default demo.us; EU answers faster
+BROWSER_PROFILE=.browser-profile            # keeps the demo session warm
+HEADFUL=1                                   # show the browser window (debugging only)
 ```
+
+The HTTP port is **not** configurable: one app, one port, `4173`. A second
+instance exits with an explicit message instead of quietly taking another port —
+that is how a dozen stale servers piled up during the scroll work.
+
+The demo takes 20–40 s to render its dashboard after login (measured on both US
+and EU: ~21 s to the app shell, 30–40 s until the dashlets appear). Anything
+scripted against the dashboard must wait for it, not sleep a fixed second.
 
 Model ids are env, not constants: the choice is expected to change after the
 first latency measurement.
@@ -267,3 +394,30 @@ first latency measurement.
 - No multi-turn memory beyond the current draft and the last page snapshot.
 - `--replay` and the screenshot log are the debugging story; no external
   observability.
+
+## 15. Build order
+
+Vertical slices, each ending in something observable. Steps 1–3 prove the
+browser without any AI; voice comes last because it is the easiest part to fake
+and the hardest to debug.
+
+| # | Slice | Done when |
+|---|---|---|
+| 1 | Chromium + display layer: launch, login, screencast into a canvas, input forwarded | click and typing drive the real UI; fps and input→frame measured; scroll exact on both axes — **done** |
+| 2 | `snapshot.ts`: Contacts → create form → semantic field snapshot | field names match §7.2, screenshot of the form |
+| 3 | `adapter.ts` + `bun run flow`: fill, read back, save, reopen by record ref, compare | contact exists in the demo, per-field `ok` on stdout |
+| 4 | Server + page shell: step timeline, draft card, transcript, debug drawer | the scripted flow narrates itself live on the page |
+| 5 | TTS from templates + canned-phrase cache | spoken ack and readback, audible gaps measured |
+| 6 | STT + client VAD, mic button | speech lands in the transcript, latency measured |
+| 7 | L0 gate: confirm / cancel / single-field correction | "yes" moves state; "cancel" leaves no record |
+| 8 | L1 gate: small model with `confidence`, `unclear` → re-ask | a paraphrase confirms, mumbling re-asks |
+| 9 | L2 agent loop with the six tools | the PRODUCT §3 scenario end to end, by voice |
+| 10 | Failure handling + replay: browser crash, demo reset, log replay | killing the browser gives a clear error, not a hang |
+
+One rule that outranks the order: **the confirmation gate exists before the
+first save**. Step 3 has no voice, so confirmation arrives as an explicit
+argument — but no code path may save without one, not even temporarily.
+
+`src/core/` is deliberately absent from the early steps: the queue and the
+transition table are formalized when the agent loop (step 9) needs them, not
+before. Until then the shape is a guess.
