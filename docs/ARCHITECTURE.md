@@ -70,9 +70,10 @@ is blocked by the site itself.
 
 `bun run smoke` is the gate for this layer: it drives a real click through the
 input queue, scrolls a panel from its top, and exits non-zero unless every check
-passes: menu visible, panel scroller present, scrolled > 0 px, ≥ 15 frames inside
-the gesture window, max frame gap < 120 ms, no backward step, the edge rule
-applied to that scroller, the click changed the URL, click→frame < 300 ms, the
+passes (12 checks): menu visible, panel scroller present, scrolled > 0 px, ≥ 15
+frames inside the gesture window, max frame gap < 120 ms, no backward step, the
+edge rule applied to that scroller, wheel→frame < 150 ms, the deltaMode mapping
+for pixels/lines/pages, the click changed the URL, click→frame < 300 ms, and the
 three contact fields exist. A crash still closes the browser and exits 1. Two consecutive runs on EU: 30 and 29 frames,
 max gap 18–22 ms, click→frame 80 ms, both PASS, no orphan Chromium.
 
@@ -82,14 +83,21 @@ Three anchors were used, because `scrollTop` alone hides the compositor's
 overscroll entirely: the scroller's `scrollTop`, the document's `scrollY`, and the
 pixel shift of the panel inside the streamed frames.
 
-- Wheel deltas are forwarded untouched: fractional `deltaY` and `deltaMode`.
-  Line mode is converted on the server with the scroller's real `line-height`
-  (22 px in EspoCRM; the old hardcoded 16 px lost a quarter of the distance).
+- Wheel deltas are forwarded untouched: fractional `deltaY`, `deltaX` and
+  `deltaMode`. `0` are pixels and pass through; `1` (lines) is multiplied by the
+  scroller's real `line-height` (22 px in EspoCRM; the old hardcoded 16 px lost a
+  quarter of the distance); `2` (pages) by its visible height. One function,
+  `scaleForMode`, makes that decision and the smoke gate asserts all three.
   Verified: 60 events × 4.4 px = 264 px exactly; 12 lines = 264 px.
 - A gesture is delivered as one wheel event per animation frame with the deltas
-  summed, and nothing waits for an acknowledgement: queue depth stays at 1, wait
-  3–17 ms, and the position curve matches a physical trackpad (84 frames over
-  877 px at normal speed, no backward steps).
+  summed on both ends (client: one message per frame; server: one wheel per queue
+  task), and nothing waits for an acknowledgement. The server-side accumulator
+  was measured against a build that forwarded every socket message directly:
+  wheel→frame was 22 ms in both, so the second stage costs nothing measurable and
+  stays for burst protection.
+- Tagging elements to turn off the elastic edge reads layout, so the `scroll`
+  handler is throttled to twice per second per element: forcing layout on every
+  scroll event would compete with the scroll being measured.
 - The page never scrolls under a panel: `scrollY` stays 0 and the wheel does not
   chain. Hit testing follows the rendered content.
 

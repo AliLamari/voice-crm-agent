@@ -111,9 +111,11 @@ try {
           if (message.action === "wheel") {
             // A trackpad reports pixels and passes through untouched; a line-based
             // wheel is converted with the scroller's own line height, not a guess.
+            // 0 = pixels (pass through), 1 = lines, 2 = pages. Anything else is
+            // treated as pixels rather than guessed at.
             const mode = message.mode ?? 0;
-            const scale = mode === 1 ? lineHeight : 1;
-            if (mode === 1) void refreshLineHeight(message.x, message.y);
+            const scale = scaleForMode(mode);
+            if (mode === 1 || mode === 2) void refreshLineHeight(message.x, message.y);
             queueWheel(message.x, message.y, (message.dy ?? 0) * scale, (message.dx ?? 0) * scale);
           } else {
             enqueue({ coalesce: message.action === "move", run: () => applyMouse(message) });
@@ -204,6 +206,10 @@ let wheelAt = { x: 0, y: 0 };
 let pointerAt = { x: -1, y: -1 };
 // Line height of the scroller under the pointer, for deltaMode 1 wheels.
 let lineHeight = 16;
+let pageHeight = 800;
+
+/** WheelEvent.deltaMode → multiplier: pixels pass through, lines and pages do not. */
+const scaleForMode = (mode: number): number => (mode === 1 ? lineHeight : mode === 2 ? pageHeight : 1);
 let lineHeightAt = 0;
 
 function queueWheel(x: number, y: number, dy: number, dx: number): void {
@@ -251,8 +257,9 @@ async function refreshLineHeight(x: number, y: number): Promise<void> {
       const ratio = parseFloat(style.lineHeight);
       return Number.isFinite(ratio) ? ratio : size * 1.2;
     })()`)
-    .catch(() => 0)) as number;
-  if (value > 4) lineHeight = value;
+    .catch(() => null)) as { lineHeight: number; pageHeight: number } | null;
+  if (value && value.lineHeight > 4) lineHeight = value.lineHeight;
+  if (value && value.pageHeight > 100) pageHeight = value.pageHeight;
 }
 
 const requirePage = (): Page => {
@@ -415,7 +422,18 @@ async function init(): Promise<void> {
         node = node.parentElement;
       }
     }, { capture: true, passive: true });
-    addEventListener('scroll', (event) => tagAxes(event.target), { capture: true, passive: true });
+    // Reading sizes forces layout, so a scroll handler that does it on every
+    // event competes with the scroll it measures. Twice a second per element is
+    // enough to notice a panel that stopped scrolling.
+    const lastChecked = new WeakMap();
+    addEventListener('scroll', (event) => {
+      const el = event.target;
+      if (!el || el.nodeType !== 1) return;
+      const now = performance.now();
+      if (now - (lastChecked.get(el) || 0) < 500) return;
+      lastChecked.set(el, now);
+      tagAxes(el);
+    }, { capture: true, passive: true });
     if (document.head) install();
     else document.addEventListener('DOMContentLoaded', install, { once: true });
   })()`;
@@ -573,6 +591,25 @@ if (SMOKE) {
     check("scroll frames", scrolled.length >= 15, `${scrolled.length} frames (need 15)`);
     check("scroll gap", maxGap < 120, `max gap ${maxGap} ms (need < 120)`);
 
+    // Input→frame latency for a single wheel. Measured against a build that sent
+    // every socket message straight through: both 22 ms, so the server-side
+    // accumulator costs nothing measurable and stays for burst protection.
+    // nextFrame has a timeout, so the probe cannot hang a run.
+    // The panel sits at its end after the gesture above; a wheel there paints
+    // nothing and every sample would time out.
+    await resetTop();
+    await Bun.sleep(400);
+    const frameLatency: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const sentAt = Date.now();
+      queueWheel(538, 290, 30, 0);
+      const frame = await nextFrame(500);
+      if (frame !== null) frameLatency.push(frame - sentAt);
+      await Bun.sleep(60);
+    }
+    frameLatency.sort((a, b) => a - b);
+    const latencyMedian = frameLatency[Math.floor(frameLatency.length / 2)] ?? -1;
+
     // Still on the same panel: sampled before the navigation below, or it would
     // measure a different page.
     const tail: number[] = [];
@@ -618,6 +655,17 @@ if (SMOKE) {
     console.log(
       `scroll: start=${beforeScroll} end=${beforeScroll + moved} frames=${scrolled.length} ` +
         `maxGap=${maxGap}ms median=${median}ms backward=${Math.round(backward)}px`,
+    );
+    console.log(`wheel→frame: median ${latencyMedian}ms over ${frameLatency.length} samples`);
+    check("wheel latency", latencyMedian >= 0 && latencyMedian < 150, `${latencyMedian} ms (need < 150)`);
+
+    // Pages and lines must not be mistaken for pixels: the mapping is the only
+    // place that decides, so it is asserted rather than trusted.
+    const mappings = [scaleForMode(0), scaleForMode(1), scaleForMode(2)];
+    check(
+      "deltaMode scale",
+      mappings[0] === 1 && mappings[1] === lineHeight && mappings[2] === pageHeight && pageHeight > 100,
+      `px=1 lines=${mappings[1]} pages=${mappings[2]}`,
     );
     for (const entry of checks) {
       console.log(`${entry.ok ? "ok  " : "FAIL"} ${entry.name}: ${entry.detail}`);
