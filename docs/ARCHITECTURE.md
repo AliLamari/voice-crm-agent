@@ -101,7 +101,65 @@ pixel shift of the panel inside the streamed frames.
 - The page never scrolls under a panel: `scrollY` stays 0 and the wheel does not
   chain. Hit testing follows the rendered content.
 
-The module layout and its dependency rules are in §12.
+### Transport (measured)
+
+There is one path, and nothing else is sent to a viewer:
+
+```
+CDP screencast (JPEG, loopback only)
+  → helper tab inside the same Chromium: VideoEncoder, VP9, realtime
+  → WebSocket (one chunk per frame, 9-byte header)
+  → viewer: VideoDecoder → canvas
+```
+
+The JPEG is a source, never a deliverable; Bun never touches a codec.
+
+| | value |
+|---|---|
+| steady-state scrolling | 59–60 fps, **5.7–6.7 Mbit/s** at 1440×900 |
+| idle dashboard | 0 frames, 0 bytes — the screencast is change-driven |
+| slow scroll | ~1 Mbit/s |
+| frame age (public, Cloudflare) | 34–39 ms median, 53–58 ms p95 |
+| one wheel → first frame | 120–139 ms |
+| CPU, Bun process | 7–14 % |
+| CPU, encoding tab | ~11–17 % of a core on the 8-core VPS |
+
+Why 1440×900 and not the 1180 the first build used: the card is ~1387 CSS px
+wide, so a 1180-wide stream is upscaled and text looks soft no matter what the
+bitrate is. At the same ~6 Mbit/s the wider stream is visibly sharper.
+
+What actually reduces bytes, in order of effect:
+
+1. **A video codec.** Full JPEG frames cost ~56 Mbit/s at 60 fps; VP9 deltas cost
+   ~6. Same picture, one tenth the bytes.
+2. **Native width.** Removes the upscale instead of paying for it.
+3. **Backpressure.** `backpressureLimit: 512 KB` (Bun's default is 16 MB, i.e.
+   ~2 s of stale picture) and `send()` returning 0 is counted in `dropped=`.
+   Dropping only bounds the queue: under a 10 Mbit/s shaper the frame age stayed
+   at ~1.7 s until the bitrate itself came down.
+
+Rejected, with the number that rejected it:
+
+- **JPEG frames to viewers**: 43–58 Mbit/s over the public path.
+- **ffmpeg/x264 as the encoder**: better per bit — 53.1 dB (veryfast) and 57.0 dB
+  (medium) against 48.5 dB for the browser at equal bitrate on 1188 recorded
+  frames — but a steady 3-frame pipeline delay (~50 ms) survived every setting
+  meant to remove it (`-tune zerolatency`, `rc-lookahead=0`, `-threads 1`,
+  `-flush_packets 1`). Measured frame age 99–137 ms against 34–39, and crops of
+  small text were indistinguishable. Removed from the tree.
+- **WebRTC**: would add congestion control and adaptive bitrate, which this does
+  not have — if the link cannot carry ~6 Mbit/s the picture degrades. It also
+  needs TURN/UDP, and the gain was never measured, so it stays out.
+
+Two things make the transport usable rather than merely fast: a viewer that joins
+mid-stream gets one still image plus a keyframe (a delta without its key is
+garbage), and every frame carries a send timestamp so the page can report its age
+— the client measures the clock offset with ping/pong.
+
+There is no fallback. A browser without `WebCodecs` shows that it cannot decode
+the stream instead of silently receiving nothing.
+
+The module layout and its dependency rules are in §12.The module layout and its dependency rules are in §12.
 
 ### Rubber band: deliberately absent
 
@@ -372,17 +430,29 @@ point; the state machine, confirmations and CRM adapter stay untouched.
 
 ## 13. Configuration
 
-Env only, no secrets in the repo (`OPENROUTER_API_KEY` in `.env`, ignored):
+Every value lives in **`src/web/config.ts`**, with the numbers the measurements in
+§2 led to. Env vars only override them for a one-off run — a slower link, another
+CRM, a local test — and nothing else in the code reads `process.env`.
 
-```
-STT_MODEL, STT_LANGUAGE=en
-GATE_MODEL          # L1 small model
-AGENT_MODEL         # L2 tool-calling model
-TTS_MODEL, TTS_VOICE
-CRM_BASE_URL=https://demo.eu.espocrm.com/   # default demo.us; EU answers faster
-BROWSER_PROFILE=.browser-profile            # keeps the demo session warm
-HEADFUL=1                                   # show the browser window (debugging only)
-```
+| setting | default | why that value |
+|---|---|---|
+| `stream.width` | 1440 | the card is ~1387 px; 1180 is upscaled and softens |
+| `stream.quality` | 90 | JPEG quality of the encoder's input, never sent to a viewer |
+| `stream.bitrate` | 8 Mbit/s | VP9 target; lands at 5.7–6.7 Mbit/s on the demo |
+| `crm.url` | demo.us | EU demo answers ~3x faster from here |
+| `crm.profile` | `.browser-profile` | keeps the demo session across restarts |
+| `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
+
+Test and ops seams are listed there too, so they are discoverable:
+`HEADFUL`, `BROWSER_CDP_URL`, `SKIP_LOGIN`, `OSCROLL`, `ALLOWED_ORIGIN`.
+
+`ALLOWED_ORIGIN` is a comma-separated addendum to the two loopback origins. The
+socket is what drives a logged-in CRM, so a page from anywhere else is refused
+(403) until its origin is listed.
+
+Model ids for the agent (`STT_MODEL`, `GATE_MODEL`, `AGENT_MODEL`, `TTS_*`) still
+arrive through env; they get the same treatment when `core/` lands. Secrets stay
+in `.env`, which is ignored.
 
 The HTTP port is **not** configurable: one app, one port, `4173`. A second
 instance exits with an explicit message instead of quietly taking another port —
@@ -391,6 +461,21 @@ that is how a dozen stale servers piled up during the scroll work.
 The demo takes 20–40 s to render its dashboard after login (measured on both US
 and EU: ~21 s to the app shell, 30–40 s until the dashlets appear). Anything
 scripted against the dashboard must wait for it, not sleep a fixed second.
+
+### Public instance
+
+The same build runs on a VPS so a reviewer can open it from anywhere:
+`https://cedric-demo.lamari.me`. There it is two systemd units on one host:
+
+- `cedric-demo.service` — `bun run start`, `Restart=always`, listening on
+  `127.0.0.1:4173` only;
+- `cloudflared-cedric-demo.service` — a dedicated tunnel whose ingress forwards
+  that loopback port. Cloudflare terminates TLS, which is why the client uses
+  `wss` and why the public origin is in `ALLOWED_ORIGIN`.
+
+Nothing is exposed on a public IP: the port is loopback and the tunnel is the
+only way in. Deployment as a product feature stays out of scope (PRODUCT §4);
+this is a hosting choice for review, not a deliverable subsystem.
 
 Model ids are env, not constants: the choice is expected to change after the
 first latency measurement.

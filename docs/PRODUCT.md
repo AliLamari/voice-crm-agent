@@ -38,7 +38,9 @@ are easier but demonstrate less.
 Explicitly out of scope. Do not build these:
 
 - Docker, Xvfb, noVNC, remote browser streaming, browser-as-a-service.
-- Deployment, auth, multi-user accounts, databases.
+- Deployment as a feature: CI, images, infrastructure as code. One throwaway
+  host may serve the public instance for review (ARCHITECTURE §13), but nothing
+  in the code exists to deploy itself.
 - A universal crawler or support for other sites.
 - Arbitrary JavaScript execution by the model.
 - Deleting or editing records created by other people.
@@ -105,8 +107,9 @@ plus `INTERRUPTED` and `FAILED`. Every transition is logged with a timestamp.
 
 - Runtime: Bun (or Node) + TypeScript.
 - Browser: Playwright, one bundled Chromium (headless by default), one tab.
-- Display: the app's screen is streamed into a canvas with CDP
-  `Page.startScreencast`; pointer and keyboard events go back through
+- Display: CDP `Page.startScreencast` feeds frames to a helper tab in the same
+  Chromium, which encodes them as VP9 (60 fps, ~6 Mbit/s); the page decodes with
+  WebCodecs and paints a canvas. Pointer and keyboard events go back through
   Playwright, so the streamed card is genuinely interactive. No second window
   for the reviewer to chase.
 - UI: one static page + WebSocket; no framework required.
@@ -152,7 +155,8 @@ a screenshot path for the log.
 Executable definition of done. All must pass on a clean machine.
 
 1. `bun install && bun run dev` serves the page on `127.0.0.1:4173` and drives a
-   Chromium (headless by default; `HEADFUL=1` shows the window).
+   Chromium (headless by default; `HEADFUL=1` shows the window). The same build
+   is reachable at `https://cedric-demo.lamari.me` for a remote reviewer.
 2. Speaking "Create a contact for John Miller, john@example.com" ends with a
    saved contact that the agent re-opens and reads back correctly.
 3. "Last name is Müller" before saving changes only the last name; exactly one
@@ -199,7 +203,14 @@ docs/ARCHITECTURE.md  how it is built; behavior here wins if they disagree
 - `bun run smoke` — the gate for the display/input layer: drives a real click and
   a real wheel gesture, exits non-zero unless every check passes (frames, frame
   gaps, no overscroll, click latency, form fields).
-- `bun run dev` — the live app on `127.0.0.1:4173`.
+- `bun run dev` — the live app on `127.0.0.1:4173`; the stream is VP9 encoded by
+  the browser itself (ARCHITECTURE §2). The viewer needs `WebCodecs`: Chrome,
+  Edge, Safari 16.4+ or Firefox 130+ on desktop.
+- `bun run measure [url] [--throttle]` — traffic, fps, worst frame gap, frame
+  age at paint and one-wheel latency over three scenarios; defaults to the local
+  app, takes the public URL as an argument. `--throttle` shapes the client to
+  10 Mbit/s and 80 ms, which is how the fps/quality tradeoff was measured. Exits
+  non-zero if the wheel never reaches a scroller.
 - Synthetic tests for the agent logic (slot extraction, tool validation,
   confirmation gating) do not exist yet; they land with `core/`.
 - Acceptance checklist in section 9, run manually before recording.
