@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>cedric encoder</title>
+  </head>
+  <body>
+    <!--
+      Lives in the CRM browser, never shown. It turns the JPEG frames the
+      screencast produces into a video stream using the browser's own encoder,
+      so the viewer receives deltas instead of full images. Nothing here talks to
+      the CRM: it only reads what arrives over the socket.
+    -->
+    <script>
+      const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/encode`);
+      socket.binaryType = "arraybuffer";
+
+      let encoder = null;
+      let wantKeyframe = true;
+      let config = null;
+      let stats = { frames: 0, bytes: 0, since: 0 };
+
+      function configure(width, height) {
+        if (!config) return;
+        encoder = new VideoEncoder({
+          output: (chunk) => {
+            // [1 byte: key][8 bytes: send time, ms][chunk payload]
+            const message = new Uint8Array(9 + chunk.byteLength);
+            message[0] = chunk.type === "key" ? 1 : 0;
+            new DataView(message.buffer).setFloat64(1, chunk.timestamp / 1000);
+            chunk.copyTo(message.subarray(9));
+            socket.send(message);
+            stats.bytes += chunk.byteLength;
+            stats.frames += 1;
+          },
+          error: (error) => console.warn("encoder failed:", error.message),
+        });
+        encoder.configure({
+          codec: config.codec,
+          width,
+          height,
+          bitrate: config.bitrate,
+          framerate: 60,
+          latencyMode: "realtime",
+        });
+        socket.send(JSON.stringify({ type: "ready", width, height }));
+      }
+
+      socket.onmessage = async (event) => {
+        if (typeof event.data === "string") {
+          const message = JSON.parse(event.data);
+          if (message.type === "config") {
+            config = message;
+            wantKeyframe = true;
+            // Configured from the stream's size, not from a frame: a seed image
+            // and a screencast frame must not disagree on dimensions.
+            if (!encoder) configure(message.width, message.height);
+          } else if (message.type === "keyframe") {
+            wantKeyframe = true;
+          }
+          return;
+        }
+
+        const buffer = event.data;
+        const stamp = new DataView(buffer).getFloat64(0);
+        // Resized to the stream's size on the way in: a seed screenshot and a
+        // screencast frame must never disagree on dimensions, and the encoder
+        // cannot change size mid-stream.
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(buffer, 8)]), {
+          resizeWidth: config.width,
+          resizeHeight: config.height,
+          resizeQuality: "high",
+        });
+
+        if (!encoder) configure(bitmap.width, bitmap.height);
+        // A frame is a complete picture: dropping one under pressure loses
+        // nothing but a moment, and keeps the encoder from queuing stale work.
+        if (encoder.encodeQueueSize > 2) {
+          bitmap.close();
+          return;
+        }
+
+        const frame = new VideoFrame(bitmap, { timestamp: stamp * 1000 });
+        bitmap.close();
+        encoder.encode(frame, { keyFrame: wantKeyframe });
+        wantKeyframe = false;
+        frame.close();
+
+        // One line every 5 s: enough to see whether the encoder keeps up.
+        if (!stats.since) stats.since = Date.now();
+        if (Date.now() - stats.since > 5000) {
+          console.log(
+            `encoded ${stats.frames} frames, ${(stats.bytes / 1048576).toFixed(1)} MB, ` +
+              `queue ${encoder.encodeQueueSize}`,
+          );
+          stats = { frames: 0, bytes: 0, since: Date.now() };
+        }
+      };
+
+      socket.onopen = () => socket.send(JSON.stringify({ type: "ready" }));
+    </script>
+  </body>
+</html>

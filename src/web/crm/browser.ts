@@ -5,7 +5,9 @@ import {
   type Page,
 } from "playwright";
 
-export const CRM_URL = process.env.CRM_BASE_URL ?? "https://demo.us.espocrm.com/";
+import { config } from "../config";
+
+export const CRM_URL = config.crm.url;
 
 // The demo picks a UI language from the browser locale, and some of those flip
 // the whole app to RTL. Pin English so the surface is always the same one.
@@ -13,12 +15,7 @@ const APP_URL = `${CRM_URL.replace(/\/$/, "")}/?l=en_US`;
 
 // Pinned so screen coordinates and CDP frames share one scale; resizing the
 // real window must not move the mapping.
-export const VIEWPORT = { width: 1440, height: 900 } as const;
-
-// A persistent profile keeps the demo session across restarts: the login round
-// trip to the US demo costs ~20 s, and paying it on every code change makes the
-// dev loop unusable.
-const PROFILE_DIR = process.env.BROWSER_PROFILE ?? ".browser-profile";
+export const VIEWPORT = config.viewport;
 
 export type Session = {
   context: BrowserContext;
@@ -32,22 +29,20 @@ export type Session = {
  * touching anything downstream.
  */
 export async function openSession(): Promise<Session> {
-  const cdpUrl = process.env.BROWSER_CDP_URL;
   // Headless by default: the reviewer watches the streamed card, and a second
-  // window on screen is just a distraction. HEADFUL=1 brings it back for
-  // debugging the CRM by hand.
-  const headful = process.env.HEADFUL === "1";
+  // window on screen is just a distraction.
+  const { cdpUrl, headful } = config.crm;
 
   const context = cdpUrl
     ? (await chromium.connectOverCDP(cdpUrl)).contexts()[0]!
-    : await chromium.launchPersistentContext(PROFILE_DIR, {
+    : await chromium.launchPersistentContext(config.crm.profile, {
         headless: !headful,
         viewport: { ...VIEWPORT },
         deviceScaleFactor: 1,
         args: [
           // Chrome only bounces the root scroller until the non-root overscroll
           // feature ships: inner panels (EspoCRM dashlets, lists) stop dead.
-          ...(process.env.OSCROLL === "1" ? ["--enable-features=OverscrollEffectOnNonRootScrollers"] : []),
+          ...(config.crm.overscrollEffect ? ["--enable-features=OverscrollEffectOnNonRootScrollers"] : []),
           ...(headful ? ["--window-position=80,40"] : []),
         ],
       });
@@ -67,7 +62,7 @@ export async function ensureLoggedIn(page: Page): Promise<void> {
   // Test-only seam, inert unless the env var is set: points the same stack at a
   // plain local page (no login form, no app shell) so scroll and input behaviour
   // can be measured deterministically. The demo path never sees this branch.
-  if (process.env.SKIP_LOGIN === "1") {
+  if (config.crm.skipLogin) {
     if (page.url() === "about:blank") await page.goto(APP_URL, { waitUntil: "domcontentloaded" });
     return;
   }

@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from "playwright";
+import { config } from "./config";
 import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
 
 /**
@@ -11,13 +12,11 @@ import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
  * load until the demo answers, and ten seconds of that look like a hang.
  */
 
-// One app, one port. Overriding it is not supported: two dev servers on two
-// ports was how a dozen stale instances piled up during the scroll work.
-const PORT = 4173;
-// Stream at the size the card is actually displayed at: encoding 1440x900 for a
-// 1180px card buys nothing but CPU and WS bytes.
-const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1180);
+const { port: PORT, allowedOrigins: ALLOWED_ORIGINS, stream } = config;
+const STREAM_WIDTH = stream.width;
+// The encoder sizes frames from these; keep the height in the stream's aspect.
 const STREAM_HEIGHT = Math.round((STREAM_WIDTH / VIEWPORT.width) * VIEWPORT.height);
+const STREAM_QUALITY = stream.quality;
 const SMOKE = process.argv.includes("--smoke");
 const MAX_SAMPLES = 200;
 
@@ -29,6 +28,13 @@ const p95 = (values: number[]) => {
 };
 
 let frames = 0;
+// Traffic is the number that decides the transport, so it is counted rather than
+// estimated: payload bytes of every frame that goes on the wire.
+let frameBytes = 0;
+let frameCount = 0;
+// Frames Bun refused to queue because the socket was already behind; counted so
+// the drop is visible in the metrics instead of looking like a slow page.
+let droppedFrames = 0;
 let fps = 0;
 let pendingInputAt = 0;
 const latencies: number[] = [];
@@ -53,6 +59,98 @@ const nextFrame = (ms = 5000) =>
   });
 
 
+// The one transport: the JPEG frames the screencast produces are handed to a
+// helper tab in the same Chromium, which re-encodes them as VP9 and returns
+// chunks. The browser does the work; Bun only relays. Measured against the
+// alternatives in ARCHITECTURE §2 — a full JPEG stream cost 8x the bytes, and
+// ffmpeg bought 4-8 dB of quality for three frames of delay.
+const VIDEO_CODEC = stream.codec;
+const VIDEO_BITRATE = stream.bitrate;
+let encoder: Bun.ServerWebSocket<unknown> | null = null;
+// A closed helper tab would mean a silent stream, so it is reopened — but a tab
+// that keeps dying must not spawn pages forever.
+let reopeningEncoder = false;
+let shuttingDown = false;
+let reopenWindowAt = 0;
+let reopenCount = 0;
+
+/** One encoded frame on the wire: [key][send time ms][chunk]. */
+function relayUnit(chunk: Uint8Array): void {
+  frameBytes += chunk.length;
+  frameCount += 1;
+  let behind = false;
+  for (const client of clients) {
+    if (client.send(chunk) === 0) {
+      droppedFrames += 1;
+      behind = true;
+    }
+  }
+  // A dropped chunk breaks the delta chain for that viewer, so the picture stays
+  // broken until a keyframe. One request repairs every client at once, and the
+  // debounce keeps a drop burst from asking repeatedly.
+  if (behind) requestKeyframeSoon();
+}
+
+let keyframeAskedAt = 0;
+/** A keyframe costs several normal frames; one request per 500 ms is enough. */
+function requestKeyframeSoon(): void {
+  const now = Date.now();
+  if (now - keyframeAskedAt < 500) return;
+  keyframeAskedAt = now;
+  requestKeyframe();
+}
+
+/** The helper tab inside the CRM browser that turns frames into a video stream. */
+async function openEncoderTab(): Promise<void> {
+  if (!session) return;
+  const helper = await session.context.newPage();
+  await helper.goto(`http://127.0.0.1:${PORT}/encoder.html`);
+  console.log("encoder tab opened");
+}
+
+/**
+ * A closed helper tab means a silent stream with no error anywhere, so it is
+ * reopened. The guard keeps a failing tab from spawning in a tight loop.
+ */
+async function reopenEncoder(): Promise<void> {
+  if (shuttingDown || reopeningEncoder) return;
+  const now = Date.now();
+  if (now - reopenWindowAt > 60_000) {
+    reopenWindowAt = now;
+    reopenCount = 0;
+  }
+  reopenCount += 1;
+  if (reopenCount > 5) {
+    console.log("encoder keeps closing, giving up; restart the service");
+    return;
+  }
+  reopeningEncoder = true;
+  try {
+    await openEncoderTab();
+  } catch (error) {
+    console.log("encoder tab could not be reopened:", (error as Error).message);
+  } finally {
+    reopeningEncoder = false;
+  }
+}
+
+/** A new viewer cannot decode a delta frame, so it needs a fresh keyframe. */
+const requestKeyframe = () => encoder?.send(JSON.stringify({ type: "keyframe" }));
+
+/** One still image into the encoder, so a viewer sees something without motion. */
+async function seedEncoder(): Promise<void> {
+  if (!encoder) return;
+  // Asked first: the still has to be encoded as a key, and the next live frame is
+  // then a delta against it. Sending the still first made it a delta that a
+  // viewer who just connected had nothing to reference.
+  requestKeyframe();
+  // Full size; the helper page scales it to the stream's size.
+  const shot = await requireCdp()
+    .send("Page.captureScreenshot", { format: "jpeg", quality: STREAM_QUALITY })
+    .catch(() => null);
+  if (shot && encoder) encoder.send(withStamp(Buffer.from(shot.data, "base64")));
+}
+
 // Browser state is filled by init(), so the page is served immediately.
 let page: Page | null = null;
 let cdp: CDPSession | null = null;
@@ -65,35 +163,105 @@ const broadcast = (data: string) => {
 
 let server: { stop: () => void };
 try {
-  server = Bun.serve({
+  server = Bun.serve<{ path: string }>({
     port: PORT,
+    // Loopback only: the stream shows a logged-in CRM, and a LAN socket would
+    // let any other machine drive it. A tunnel (ssh -L or cloudflared) is the
+    // supported way in.
+    hostname: "127.0.0.1",
     async fetch(request, upgrade) {
       const { pathname } = new URL(request.url);
 
       if (pathname === "/ws") {
         // Any open page could otherwise connect to this socket and act as the user.
-        const origin = request.headers.get("origin");
-        const allowed = origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`;
-        if (!allowed) return new Response("forbidden", { status: 403 });
-        if (upgrade.upgrade(request)) return;
+        const origin = request.headers.get("origin") ?? "";
+        if (!ALLOWED_ORIGINS.has(origin)) return new Response("forbidden", { status: 403 });
+        if (upgrade.upgrade(request, { data: { path: pathname } })) return;
         return new Response("websocket upgrade failed", { status: 400 });
       }
 
+      if (pathname === "/encode") {
+        if (!ALLOWED_ORIGINS.has(request.headers.get("origin") ?? "")) {
+          return new Response("forbidden", { status: 403 });
+        }
+        if (upgrade.upgrade(request, { data: { path: pathname } })) return;
+        return new Response("websocket upgrade failed", { status: 400 });
+      }
+
+      if (pathname === "/encoder.html") {
+        const helper = Bun.file(`${import.meta.dir}/public/encoder.html`);
+        return new Response(helper, { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
       const file = Bun.file(`${import.meta.dir}/public/index.html`);
       return new Response(file, { headers: { "content-type": "text/html; charset=utf-8" } });
     },
     websocket: {
+      // Dropping bounds the queue, it does not repair anything: chunks are
+      // deltas, so a dropped one corrupts that viewer until a keyframe, which
+      // relayUnit requests. Bun's default limit is 16 MB — about 2 s of stale
+      // picture queued ahead of the newest frame.
+      backpressureLimit: 512 * 1024,
       open(ws) {
+        if (ws.data?.path === "/encode") {
+          encoder = ws;
+          console.log("encoder page connected");
+          ws.send(
+            JSON.stringify({
+              type: "config",
+              codec: VIDEO_CODEC,
+              bitrate: VIDEO_BITRATE,
+              width: STREAM_WIDTH,
+              height: STREAM_HEIGHT,
+            }),
+          );
+          broadcast(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
+          return;
+        }
         clients.add(ws);
         ws.send(JSON.stringify({ type: "hello", viewport: VIEWPORT, ready }));
-        if (ready) void seedFrame(ws);
+        // Told before any chunk arrives: the decoder has to exist first.
+        ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
+        // Without the helper tab nothing will ever arrive; say so instead of
+        // leaving the page on "waiting for browser…".
+        if (!encoder) ws.send(JSON.stringify({ type: "status", message: "encoder tab is not running" }));
+        // A static page emits no screencast frames, so a new viewer would wait
+        // for movement; seed one still image and let the encoder key on it.
+        if (ready) void seedEncoder();
       },
-      message(_ws, raw) {
+      message(ws, raw) {
+        if (ws === encoder) {
+          // Binary = [1 byte flags][8-byte send time][chunk]; text = control.
+          if (typeof raw === "string") {
+            let control: { type?: string };
+            try {
+              control = JSON.parse(raw);
+            } catch {
+              return;
+            }
+            if (ready && control.type === "ready") requestKeyframe();
+            return;
+          }
+          const chunk = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
+          relayUnit(chunk);
+          return;
+        }
         if (!ready) return;
-        let message: MouseMessage | KeyMessage | HighlightMessage;
+        let message: MouseMessage | KeyMessage | HighlightMessage | PingMessage | KeyframeMessage;
         try {
           message = JSON.parse(String(raw));
         } catch {
+          return;
+        }
+
+        if (message.type === "keyframe") {
+          // The viewer lost its decoder and needs a fresh starting point.
+          ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
+          requestKeyframeSoon();
+          return;
+        }
+
+        if (message.type === "ping") {
+          ws.send(JSON.stringify({ type: "pong", t: message.t, now: Date.now() }));
           return;
         }
 
@@ -127,6 +295,11 @@ try {
         }
       },
       close(ws) {
+        if (ws === encoder) {
+          encoder = null;
+          console.log("encoder page closed, reopening");
+          void reopenEncoder();
+        }
         clients.delete(ws);
       },
     },
@@ -150,6 +323,11 @@ type MouseMessage = {
 
 type KeyMessage = { type: "key"; action: "down" | "up"; key: string };
 type HighlightMessage = { type: "highlight"; name: string };
+// The client times each frame against the server clock, so the offset between
+// the two machines has to be measurable: echo the client's stamp back together
+// with the server's own clock.
+type PingMessage = { type: "ping"; t: number };
+type KeyframeMessage = { type: "keyframe" };
 
 // Input arrives as a burst (down + up in the same millisecond), and Playwright
 // cannot reorder a promise we never awaited: without a queue a click can reach
@@ -334,7 +512,7 @@ async function highlight(name: string): Promise<void> {
 const startScreencast = () =>
   requireCdp().send("Page.startScreencast", {
     format: "jpeg",
-    quality: 90,
+    quality: STREAM_QUALITY,
     maxWidth: STREAM_WIDTH,
     maxHeight: STREAM_HEIGHT,
     everyNthFrame: 1,
@@ -343,14 +521,14 @@ const startScreencast = () =>
   });
 
 /**
- * The screencast is change-driven: a static page emits nothing, so a client that
- * connects while nothing moves would stare at a black canvas. Seed it once.
+ * One frame on the wire: 8-byte big-endian send time, then the JPEG. The client
+ * needs it to say how old the picture on screen is — the only honest delay
+ * number, since a queue can hold frames without changing their contents.
  */
-async function seedFrame(ws: Bun.ServerWebSocket<unknown>): Promise<void> {
-  const shot = await requireCdp()
-    .send("Page.captureScreenshot", { format: "jpeg", quality: 60 })
-    .catch(() => null);
-  if (shot) ws.send(Buffer.from(shot.data, "base64"));
+function withStamp(jpeg: Buffer): Buffer {
+  const header = Buffer.alloc(8);
+  header.writeDoubleBE(Date.now());
+  return Buffer.concat([header, jpeg]);
 }
 
 /**
@@ -457,7 +635,11 @@ async function init(): Promise<void> {
     frameWaiters = [];
     for (const waiter of waiters) waiter(at);
     const jpeg = Buffer.from(event.data, "base64");
-    for (const ws of clients) ws.send(jpeg);
+    // Only the encoder gets raw frames; viewers get the encoded stream. If the
+    // helper is behind its frame is dropped — the next one is a complete image.
+    if (encoder) {
+      if (encoder.send(withStamp(jpeg)) === 0) droppedFrames += 1;
+    }
     try {
       await cdp!.send("Page.screencastFrameAck", { sessionId: event.sessionId });
     } catch (error) {
@@ -480,11 +662,12 @@ async function init(): Promise<void> {
   await startScreencast();
   ready = true;
   console.log(`streaming in ${Date.now() - started}ms`);
-  for (const ws of clients) void seedFrame(ws);
 
   const loginAt = Date.now();
   await ensureLoggedIn(page);
   console.log(`logged in in ${Date.now() - loginAt}ms: ${page.url()}`);
+
+  await openEncoderTab();
 }
 
 /**
@@ -505,12 +688,38 @@ setInterval(() => {
   const cpu = process.cpuUsage(cpuBase);
   cpuBase = process.cpuUsage();
   const percent = Math.round(((cpu.user + cpu.system) / 1000 / 5000) * 100);
+  // Over the same 5 s window: what the stream costs on the wire, and one frame.
+  const kbit = Math.round((frameBytes * 8) / 5000);
+  const perFrame = frameCount ? Math.round(frameBytes / frameCount) : 0;
   console.log(
-    `fps=${fps} p95=${p95(latencies)}ms samples=${latencies.length} clients=${clients.size} cpu=${percent}%`,
+    `fps=${fps} p95=${p95(latencies)}ms samples=${latencies.length} clients=${clients.size} ` +
+      `cpu=${percent}% kbit=${kbit} bytes/frame=${perFrame} dropped=${droppedFrames}`,
   );
+  frameBytes = 0;
+  frameCount = 0;
+  droppedFrames = 0;
 }, 1000);
 
+/**
+ * The public demo drops its session every few minutes and falls back to the
+ * login form. Nothing repaints there, so the stream just goes quiet; a viewer
+ * cannot tell that from an idle page. This puts the session back.
+ */
+async function keepSession(): Promise<void> {
+  if (!page || !ready) return;
+  const login = page.getByRole("button", { name: /^login$/i });
+  const dropped = (await login.count().catch(() => 0)) > 0;
+  if (!dropped) return;
+  console.log("session dropped by the demo, logging in again");
+  await ensureLoggedIn(page).catch((error: Error) => console.log("re-login failed:", error.message));
+}
+
+setInterval(() => void keepSession(), 20_000);
+
 const shutdown = async (): Promise<void> => {
+  // Set before the sockets close, so their close handlers do not try to open a
+  // new tab in a context that is being torn down.
+  shuttingDown = true;
   server.stop();
   await session?.close().catch(() => {});
   session = null;
@@ -645,6 +854,10 @@ if (SMOKE) {
     );
     check("click latency", clickMs !== null && clickMs < 300, `${clickMs ?? "none"} ms (need < 300)`);
 
+    // Open the create form explicitly: the demo sometimes restores a record view
+    // and the fields would be missing for a reason that is not a regression.
+    await target.locator('[data-action="create"]').first().click({ timeout: 5000 }).catch(() => {});
+    await Bun.sleep(1000);
     const required = ["name", "emailAddress", "phoneNumber"];
     const present: string[] = [];
     for (const name of required) {

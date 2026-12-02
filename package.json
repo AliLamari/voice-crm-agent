@@ -6,6 +6,7 @@
     "dev": "bun --watch src/web/server.ts",
     "start": "bun run src/web/server.ts",
     "smoke": "bun run src/web/server.ts --smoke",
+    "measure": "bun run scripts/measure.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -82,19 +82,29 @@
       const stats = document.getElementById("stats");
       const state = document.getElementById("state");
       const hint = document.getElementById("hint");
-      const ctx = canvas.getContext("bitmaprenderer");
+      // 2d rather than bitmaprenderer: video frames decode into the same canvas.
+      const ctx = canvas.getContext("2d");
 
       let socket;
       let viewport = { width: 1440, height: 900 };
       let frames = 0;
+      // Bytes that actually arrived over the socket: the network's view, not
+      // what the browser chose to encode.
+      let rxBytes = 0;
       let lastMetricAt = performance.now();
-      // Decoding is async, so two frames can finish out of order and paint an
-      // older image over a newer one. The sequence number drops the stale one.
-      let decodeSeq = 0;
-      let drawnSeq = 0;
 
       let lastFrameAt = 0;
       let worstGap = 0;
+      let decoder = null;
+      // After (re)configuring, everything except a keyframe is undecodable.
+      let awaitingKey = true;
+      // Frame age needs a shared clock: the server stamps each frame, the client
+      // measures its own offset from ping/pong and reports how old the picture is.
+      let clockOffset = 0;
+      let worstAge = 0;
+      // Measurement seams for `bun run measure`: frames painted and their ages.
+      window.__frameAges = [];
+      window.__painted = 0;
 
       /** CSS pixels → CRM viewport pixels; the canvas keeps the frame's aspect ratio. */
       function toPage(event) {
@@ -107,6 +117,84 @@
 
       function send(message) {
         if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+      }
+
+      /**
+       * Everything that follows a painted frame. The age is measured here, at
+       * paint, because that is when the user actually sees it.
+       */
+      function painted(stamp) {
+        const now = performance.now();
+        if (lastFrameAt) worstGap = Math.max(worstGap, now - lastFrameAt);
+        lastFrameAt = now;
+        frames += 1;
+        window.__painted += 1;
+        const age = Date.now() + clockOffset - stamp;
+        if (age > 0) {
+          worstAge = Math.max(worstAge, age);
+          window.__frameAges.push(age);
+          if (window.__frameAges.length > 300) window.__frameAges.shift();
+        }
+        if (state.textContent !== "live") {
+          state.textContent = "live";
+          state.classList.remove("drop");
+        }
+      }
+
+      /** Video frames arrive as [key flag][send time ms][chunk]. */
+      async function handleVideo(blob) {
+        if (!decoder) return;
+        const buffer = await blob.arrayBuffer();
+        const flag = new Uint8Array(buffer)[0];
+        const stamp = new DataView(buffer).getFloat64(1);
+        // A delta before the first key would either throw or corrupt the picture.
+        if (awaitingKey && !flag) return;
+        awaitingKey = false;
+        try {
+          decoder.decode(
+            new EncodedVideoChunk({
+              type: flag ? "key" : "delta",
+              timestamp: stamp * 1000,
+              data: new Uint8Array(buffer, 9),
+            }),
+          );
+        } catch {
+          // A delta frame without its keyframe is useless; the next key fixes it.
+        }
+      }
+
+      function startDecoder(codec) {
+        if (decoder) return;
+        if (typeof VideoDecoder === "undefined") {
+          state.textContent = "this browser cannot decode the stream (no WebCodecs)";
+          state.classList.add("drop");
+          return;
+        }
+        decoder = new VideoDecoder({
+          output: (frame) => {
+            const width = frame.displayWidth;
+            const height = frame.displayHeight;
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width;
+              canvas.height = height;
+            }
+            ctx.drawImage(frame, 0, 0);
+            painted(frame.timestamp / 1000);
+            frame.close();
+          },
+          error: (error) => {
+            // An errored decoder is closed for good, so it is thrown away and
+            // rebuilt from the next keyframe.
+            console.warn("decoder error:", error.message);
+            decoder = null;
+            awaitingKey = true;
+            send({ type: "keyframe" });
+            state.textContent = "stream interrupted, reconnecting…";
+            state.classList.add("drop");
+          },
+        });
+        decoder.configure({ codec, optimizeForLatency: true });
+        awaitingKey = true;
       }
 
       function connect() {
@@ -123,30 +211,22 @@
         };
         socket.onmessage = async (event) => {
           if (event.data instanceof Blob) {
-            const seq = ++decodeSeq;
-            const bitmap = await createImageBitmap(event.data);
-            if (seq < drawnSeq) return;
-            drawnSeq = seq;
-            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-              canvas.width = bitmap.width;
-              canvas.height = bitmap.height;
-            }
-            ctx.transferFromImageBitmap(bitmap);
-            // The longest gap in the second is what a hand feels as a stutter;
-            // an average fps hides it.
-            const now = performance.now();
-            if (lastFrameAt) worstGap = Math.max(worstGap, now - lastFrameAt);
-            lastFrameAt = now;
-            frames += 1;
-            if (state.textContent !== "live") {
-              state.textContent = "live";
-              state.classList.remove("drop");
-            }
+            rxBytes += event.data.size;
+            await handleVideo(event.data);
             return;
           }
           const message = JSON.parse(event.data);
-          if (message.type === "hello") {
+          if (message.type === "video") {
+            startDecoder(message.codec);
+          } else if (message.type === "status") {
+            state.textContent = message.message;
+            state.classList.add("drop");
+          } else if (message.type === "hello") {
             viewport = message.viewport;
+          } else if (message.type === "pong") {
+            // Round trip plus half is the offset; the error is one-way jitter.
+            const rtt = Date.now() - message.t;
+            clockOffset = message.now + rtt / 2 - Date.now();
           } else if (message.type === "box") {
             drawBox(message.box);
           } else if (message.type === "error") {
@@ -247,18 +327,25 @@
 
       setInterval(() => {
         const now = performance.now();
-        const fps = Math.round((frames * 1000) / (now - lastMetricAt));
+        const seconds = (now - lastMetricAt) / 1000;
+        const fps = Math.round(frames / seconds);
+        const mbit = (rxBytes * 8) / 1e6 / seconds;
         frames = 0;
+        rxBytes = 0;
         lastMetricAt = now;
         // A static page legitimately emits no frames; say "idle", not "0 fps".
         stats.textContent =
           state.textContent === "live"
             ? fps > 0
-              ? `fps ${fps} · maxgap ${Math.round(worstGap)}ms`
+              ? `fps ${fps} · maxgap ${Math.round(worstGap)}ms · ${mbit.toFixed(1)} Mb/s · age ${Math.round(worstAge)}ms`
               : "idle"
             : state.textContent;
         worstGap = 0;
+        worstAge = 0;
       }, 1000);
+
+      // Offset only drifts with the link; a slow ping is enough.
+      setInterval(() => send({ type: "ping", t: Date.now() }), 5000);
 
       connect();
     </script>
