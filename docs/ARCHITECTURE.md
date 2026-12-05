@@ -734,7 +734,9 @@ Test and ops seams are listed there too, so they are discoverable:
 `VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`, `VOICE_SPEECH`.
 
 Each turn logs the model's own `usage.cost` and what is left of the day, e.g.
-`turn 7.8s llm $0.00042 left today 299 "His email is john@example.com"`. The
+`turn 7.8s llm $0.00042 left today 299`. The visitor's own words are never
+logged — the card promises nothing said is stored, and under systemd the console
+is a file — so the line carries the cost, the duration and what is left. The
 TTS side is bounded by `voice.dailyChars`, which is written to
 `.data/usage.json` and resets with the day; the STT side by `voice.sttTurns`,
 per process.

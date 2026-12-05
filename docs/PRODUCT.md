@@ -131,10 +131,12 @@ The prototype runs locally: one server, one Chromium (headless by default,
 
 ### 6.1 Layout
 
-Single page, dark shell. It opens on a small card: **Talk to the EspoCRM agent**
-with one `Start` button and a note that audio goes to OpenRouter. That one click
-is the only thing the browser demands — it unlocks sound and asks for the
-microphone — so everything after it is hands-free.
+Single page, dark shell. It opens on a small card: **Talk to the EspoCRM agent**,
+one line about what it does, the language, one `Start` button and one honest
+note that this is a demo and nothing said is stored. That one click is the only
+thing the browser demands — it unlocks sound and asks for the microphone — so
+everything after it is hands-free. The card is not where actions live: the
+first thing to press is `Start`.
 
 Two regions:
 

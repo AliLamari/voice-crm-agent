@@ -314,7 +314,7 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     if (!looksLikeSpeech(text, sttPrompt)) {
       // Silence, a click, or the model echoing its own prompt: no turn, and
       // nothing spoken back — that loop is how a quiet room spends money.
-      console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B "${first.text.slice(0, 60)}"`);
+      console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B ${first.text.length}c`);
       return;
     }
     // Cyrillic in a language that is not Russian is the one mismatch a script
@@ -326,7 +326,10 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
       console.log(`language ru: heard Cyrillic while set to ${languageCode}`);
       applyLanguage("ru");
     }
-    console.log(`stt ${ms}ms ${languageCode}${rescued ? " retry" : ""} ${audio.byteLength}B "${text}"`);
+    // The words are not logged: the card promises nothing said is stored, and
+    // under systemd the console is a file. A length still tells an empty
+    // transcript from a wrong one.
+    console.log(`stt ${ms}ms ${languageCode}${rescued ? " retry" : ""} ${audio.byteLength}B ${text.length}c`);
     await handleUserTurn(ws, text);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -960,11 +963,11 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
     daily.take(dayKey());
     saveUsage();
     console.log(
-      `turn ${Date.now() - started}ms llm $${summary.cost.toFixed(5)} left today ${daily.left} "${clean.slice(0, 60)}"`,
+      `turn ${Date.now() - started}ms llm $${summary.cost.toFixed(5)} left today ${daily.left}`,
     );
   } catch (error) {
     await emit("error", `agent failed: ${error instanceof Error ? error.message : String(error)}`);
-    console.log(`turn failed ${Date.now() - started}ms "${clean.slice(0, 60)}"`);
+    console.log(`turn failed ${Date.now() - started}ms`);
   } finally {
     turnBusy = false;
     broadcast(JSON.stringify({ type: "turn", busy: false }));
