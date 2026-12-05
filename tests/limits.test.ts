@@ -1,0 +1,102 @@
+import { describe, expect, test } from "bun:test";
+
+import { DriverLease } from "../src/core/lease";
+import { TurnBudget } from "../src/core/limits";
+import { DailyTurns } from "../src/core/spend";
+
+describe("TurnBudget", () => {
+  test("refuses after the per-minute window fills", () => {
+    const budget = new TurnBudget(10, 3);
+    const at = 1_000_000;
+    expect(budget.allow(at)).toBe(true);
+    expect(budget.allow(at + 1_000)).toBe(true);
+    expect(budget.allow(at + 2_000)).toBe(true);
+    expect(budget.allow(at + 3_000)).toBe(false);
+  });
+
+  test("the window slides, and a refusal costs nothing", () => {
+    const budget = new TurnBudget(10, 2);
+    const at = 1_000_000;
+    expect(budget.allow(at)).toBe(true);
+    expect(budget.allow(at + 1_000)).toBe(true);
+    expect(budget.allow(at + 30_000)).toBe(false);
+    expect(budget.allow(at + 61_000)).toBe(true);
+    expect(budget.left).toBe(7);
+  });
+
+  test("the process cap outlives the minute window", () => {
+    const budget = new TurnBudget(2, 10);
+    expect(budget.allow(0)).toBe(true);
+    expect(budget.allow(60_001)).toBe(true);
+    expect(budget.allow(120_002)).toBe(false);
+    expect(budget.left).toBe(0);
+  });
+});
+
+describe("DriverLease", () => {
+  test("the first speaker holds it and others are refused", () => {
+    const lease = new DriverLease(60_000);
+    expect(lease.claim(1, 1_000)).toBe(true);
+    expect(lease.claim(2, 2_000)).toBe(false);
+    expect(lease.holder(3_000)).toBe(1);
+  });
+
+  test("the lease can be re-claimed by its holder without limit", () => {
+    const lease = new DriverLease(60_000);
+    lease.claim(1, 1_000);
+    expect(lease.claim(1, 2_000)).toBe(true);
+  });
+
+  test("idle expiry lets someone else drive", () => {
+    const lease = new DriverLease(10_000);
+    lease.claim(1, 1_000);
+    expect(lease.claim(2, 12_001)).toBe(true);
+    expect(lease.holder(12_100)).toBe(2);
+  });
+
+  test("leaving releases the lease", () => {
+    const lease = new DriverLease(60_000);
+    lease.claim(1, 1_000);
+    lease.release(1);
+    expect(lease.holder(2_000)).toBeNull();
+    expect(lease.claim(2, 2_000)).toBe(true);
+  });
+
+  test("a stranger cannot release someone else's lease", () => {
+    const lease = new DriverLease(60_000);
+    lease.claim(1, 1_000);
+    lease.release(2);
+    expect(lease.holder(2_000)).toBe(1);
+  });
+});
+
+describe("DailyTurns", () => {
+  test("counts up to the cap and then refuses", () => {
+    const daily = new DailyTurns(2);
+    expect(daily.allow("2026-12-03")).toBe(true);
+    daily.take("2026-12-03");
+    daily.take("2026-12-03");
+    expect(daily.allow("2026-12-03")).toBe(false);
+    expect(daily.left).toBe(0);
+  });
+
+  test("a new day resets the count", () => {
+    const daily = new DailyTurns(1);
+    daily.take("2026-12-03");
+    expect(daily.allow("2026-12-03")).toBe(false);
+    expect(daily.allow("2026-12-04")).toBe(true);
+  });
+
+  test("restoring yesterday's record is ignored", () => {
+    const daily = new DailyTurns(5);
+    daily.restore("2026-12-02", 5, "2026-12-03");
+    expect(daily.allow("2026-12-03")).toBe(true);
+  });
+
+  test("restoring today's record keeps the count", () => {
+    const daily = new DailyTurns(5);
+    daily.restore("2026-12-03", 5, "2026-12-03");
+    expect(daily.allow("2026-12-03")).toBe(false);
+    expect(daily.serialize()).toEqual({ day: "2026-12-03", used: 5 });
+  });
+});
