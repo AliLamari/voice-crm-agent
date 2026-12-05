@@ -1,216 +1,500 @@
-# PRODUCT.md — Voice Agent for EspoCRM
+# PRODUCT.md — Live demo agent for EspoCRM
 
 ## 1. What this is
 
-A small prototype of a voice-driven agent that performs real work in a web app
-through the browser. The user speaks; the agent navigates the app, fills the
-form, asks for confirmation, saves, and verifies the result — out loud.
+A page that runs a live demo by itself. A visitor opens it, allows the
+microphone once, and talks to an agent that is driving a real CRM in a real
+browser on the left: it navigates, explains what is on screen, answers questions
+about the application, and does real work in it — out loud, in the order the
+visitor asked.
 
-Target app: EspoCRM public demo, `https://demo.us.espocrm.com/` (English UI,
-one click on "Login"; password is pre-filled). Verified against EspoCRM 10.1.5.
+Target app: EspoCRM public demo, `https://demo.eu.espocrm.com/` (English UI, one
+click on "Login"; password is pre-filled). Verified against EspoCRM 10.1.5.
 
-This is a take-home prototype, not a product. One workflow, done end to end,
-with the failure modes handled honestly.
+This is a take-home prototype, not a product. One app, three capabilities, done
+end to end, with the failure modes handled honestly.
 
 ## 2. Who it is for
 
-- A reviewer who opens the app, speaks one sentence, and watches a real contact
-  appear in a real CRM.
+- A reviewer who opens the link, talks once, and understands within a minute
+  what the agent is, what the app on screen does, and that it is really acting.
 - A developer who reads this file and can run, test, and extend it.
 
-## 3. The one workflow
+## 3. What the agent knows
+
+The agent has two sources of knowledge, and they answer different questions.
+
+### 3.1 The site map — what the app is
+
+A crawl of the target app, stored as `site/espocrm.json` and built by
+`bun run crawl`: every section reachable from the navigation, its route, its
+visible columns and buttons, the fields of its create form, and one sentence
+saying what the section is for. The description is written once from the
+section's own text and cached by a hash of that text, so a re-crawl only pays
+for screens that changed.
+
+This is what lets the agent answer "what is this page", "what can you do here",
+"where do deals live" without blindly exploring, and what lets it choose a
+section instead of guessing. The map is built once and refreshed when the app
+changes; it is not rebuilt on every start.
+
+The map is knowledge, never truth: it says where things are, the live page says
+what is there now (invariant 7.3). Built: 103 sections — the 48 navigation
+entries, the Administration hub with its 53 pages, and Scheduled Jobs — with 47
+lists and 58 create forms on EspoCRM 10.1.5, in about six minutes.
+
+### 3.2 The live page — what is on screen now
+
+Read from the real DOM at the moment of the question or action: current section,
+how many records the list shows, which values the form holds, which buttons are
+present, what the CRM itself just said (validation error, duplicate prompt).
+
+### 3.3 What it is not
+
+- Not a crawler for the open web. One target app, reached through its own UI.
+- Not an API client. Every action goes through the page the visitor sees.
+- Not a general assistant. Questions outside this app get one honest sentence.
+
+## 4. The three capabilities
+
+| # | Capability | Must do | Status |
+|---|---|---|---|
+| 4.1 | Explains the app | says what a section is for, and narrates each step it takes before or while taking it | narration built; section knowledge not built |
+| 4.2 | Answers questions about it | grounded in the map and the live page, one short sentence, never invents a section or a field | built for sections, lists and record fields; the record's activity stream is not read yet |
+| 4.3 | Does the work | creates a contact end to end: navigates, fills, reads back, waits for a yes, saves, verifies | built |
+
+### 4.1 Explains
+
+- Asked to go somewhere ("go back to home", "open the calendar"), it opens that
+  section: the name is resolved through the map, so a plural or a synonym the
+  map knows still lands. An unknown name is answered with the names that exist.
+- While working, every action is introduced in words a non-expert understands
+  ("Opening Contacts", "EspoCRM says a contact with that name exists"), not by
+  reading URLs or selectors.
+- Asked "what is this page", it names the section, says what it is for in one
+  sentence, and names what the visitor can do there, from the map and the live
+  page.
+- Asked "what can you do", it lists capabilities that actually exist in code,
+  not a generic assistant pitch.
+
+### 4.2 Answers
+
+- A question does not interrupt the work: the draft, the current section and the
+  conversation survive it.
+- Answers come from the map (what the section is, what its buttons do) or from
+  the live page (counts, current values). If neither knows, it says so in one
+  sentence instead of guessing.
+- No answer may invent a section, a field, or a record that the sources do not
+  show.
+- A request to check, find or look is carried out in that turn: the agent never
+  replies "I can check …" and never asks whether it should look. It answers from
+  what it read, and asks only for what it cannot continue without — a required
+  value, or a yes to save or remove.
+
+### 4.3 Does the work
 
 Create a contact, correct it mid-flight, confirm, save, verify.
 
+```
 User:    Create a contact for John Miller, john@example.com
 Agent:   Opening Contacts. I have John Miller, john@example.com. Save?
 User:    Wait — last name is Müller, not Miller.
 Agent:   Corrected the last name to Müller. Save now?
 User:    Yes.
 Agent:   Saved. I can see the contact, John Müller, john@example.com.
+```
 
 Why this workflow: it exercises navigation, form filling, missing-data
-questions, interruption, confirmation, and result verification. Stage changes
+questions, interruption, confirmation, and result verification. Section changes
 are easier but demonstrate less.
 
-## 4. Non-goals
+## 5. Non-goals
 
 Explicitly out of scope. Do not build these:
 
 - Docker, Xvfb, noVNC, remote browser streaming, browser-as-a-service.
 - Deployment as a feature: CI, images, infrastructure as code. One throwaway
-  host may serve the public instance for review (ARCHITECTURE §13), but nothing
-  in the code exists to deploy itself.
-- A universal crawler or support for other sites.
+  host may serve the public instance for review, but nothing in the code exists
+  to deploy itself.
+- A crawler for any app other than the target one, and no crawler at runtime.
+- A scripted demo run: the page only ever shows the live agent.
 - Arbitrary JavaScript execution by the model.
 - Deleting or editing records created by other people.
+- A guided tour of the app as a separate feature: pointing at a field the agent
+  is filling is enough.
 - Realtime speech-to-speech as a requirement.
 
-The prototype runs locally: one server, one Chromium (headless by default, `HEADFUL=1` to watch it), one browser tab.
+The prototype runs locally: one server, one Chromium (headless by default,
+`HEADFUL=1` to watch it), one browser tab.
 
-## 5. User-visible behavior
+## 6. User-visible behavior
 
-### 5.1 Layout
+### 6.1 Layout
 
-Single page, dark shell, two regions:
+Single page, dark shell. It opens on a small card: **Talk to the EspoCRM agent**
+with one `Start` button and a note that audio goes to OpenRouter. That one click
+is the only thing the browser demands — it unlocks sound and asks for the
+microphone — so everything after it is hands-free.
 
-- **The CRM itself**, streaming live into a rounded card that fills the left
-  side. It is the real browser at real speed — every click and keystroke goes
-  to the real app, nothing is a recording or an animation. The visible Chromium
-  window is this page, not a second window.
-- **The agent rail** on the right: state with elapsed time (`Listening 0:19`),
-  the running transcript, contextual chips for what the agent can do next
-  ("You opened Contacts"), a text field as an alternative to speech, and the
-  pause / microphone / end controls.
+Two regions:
 
-Also on the page:
+- **The CRM itself**, streaming live into a rounded card on the left. It is the
+  real browser at real speed — every click and keystroke goes to the real app,
+  nothing is a recording or an animation. The visible Chromium window is this
+  page, not a second window.
+- **The conversation** on the right, taller than the card and full height: a
+  head that names the assistant and states what it is doing right now —
+  `listening`, `hearing you…`, `speaking`, `working on it…`, `mic off — you can
+  type` — with a colour dot that repeats it (green listening, amber voice, grey
+  idle) — the messages, then three opener chips, then a composer with the mic
+  inside it, Pause, and End at the right edge. The agent's lines are bubbles on
+  the left, the visitor's on the right, and every tool step is a quiet monospaced
+  row between them. Agent lines are spoken aloud; with no `OPENROUTER_API_KEY`
+  the header says `agent off`, the composer is closed and the mic stays disabled
+  instead of pretending.
+- The avatar in the chat head is the **voice switch**: click it and the agent
+  stops speaking — the server stops synthesising, the words still appear — and
+  the mark turns into a muted speaker. It is a different control from the input
+  mic: what the agent says versus what it hears.
+- **A form that is not a record applies its own change.** Administration is a
+  page of links and Preferences is a page of tabs (Locale, General, User
+  Interface, Notifications); both are actions, and every select reports the whole
+  list it offers, not just the current value. Its Save is how a change takes
+  effect, so the agent makes the change, applies it and reads the page back —
+  it does not ask the visitor to confirm their own instruction. A save with
+  nothing changed is answered honestly instead of as a failure. Asked to try
+  several values, it repeats change → apply → read for each in one turn.
+- **The language is chosen, not guessed.** A picker on the intro card and in
+  the header offers English, German, French, Spanish, Italian, Dutch, Polish and
+  Russian. The demo starts in the browser's own language when it is one of them,
+  otherwise English, and a manual choice is remembered in the browser. The
+  choice drives everything — the greeting, the three openers, the speech
+  recognizer, every reply and every suggestion — and is never inferred from what
+  was said. The app's own chrome stays English. One rescue exists: a spoken line
+  that comes back in Cyrillic while another language is chosen switches the
+  session to Russian, so a Russian visitor who never touched the picker is still
+  understood; the picker follows.
+- **Suggestions are written from the screen**, not from a fixed list: after
+  every answer a small model proposes three short lines for what is on screen
+  now ("Show recent activity", "What is this record?"), and the strip swaps to
+  them. The opening greeting is not an answer: the three fixed openers stay
+  until the visitor's first turn. The call starts with the answer line itself,
+  so the new lines land about a second later — while the answer is still being
+  spoken, not after it. They are hidden while paused, never offer deleting, and
+  clicking one sends that line at once: if the agent is still talking, its voice
+  stops first and the line goes as soon as the running turn closes.
+- **Suggestions refresh in place.** While the next three lines are being written
+  the strip shows empty shimmering pills of the same size, so no stale words sit
+  under the answer and the strip never jumps or blinks.
+- **The three dots mean "nothing to say yet".** They appear when a turn starts
+  and go the moment the agent's first line arrives — not when its speech ends —
+  so the chat never shows "thinking" over a finished answer.
+- **Waves follow the voice**: while the agent speaks, a ring leaves its avatar
+  on each attack in the voice — the spectrum's own rise, not a clock — and fades
+  as it travels; a held vowel gets a slow heartbeat every ~0.95 s. Louder rings
+  are brighter, every other one is softer and dimmer, and the glow behind the
+  mark grows with the level. A calm ring stays around the mark at rest; with
+  `prefers-reduced-motion` the waves are not drawn.
+- **Three controls, three jobs.** The mic toggle only opens or closes the input:
+  text still works while it is off. **Pause** (two bars → triangle) stops the
+  whole conversation — microphone closed, the agent cut off mid-sentence, the
+  composer disabled — until Resume. **End** finishes the demo: the conversation
+  is wiped, the browser returns to Home, and every record this session created
+  is removed from the CRM. The suggestion strip is always one row: longer lines
+  scroll sideways, with a fade only at the edge that hides something, and the
+  wheel moves it when the pointer is over it. While the next set is written the
+  strip shows empty shimmering pills, and it is hidden while paused.
 
-- Current step: `Looking at the page`, `Opening the form`, `Filling contact`,
-  `Waiting for confirmation`, `Saving`, `Verifying`.
+Also on the page: the chat is the step log — every row comes from a step that
+actually ran, and the CRM's own behavior (a rejected save, a duplicate prompt)
+appears there as it happens. Throughput numbers are not shown.
 
-Visual reference: `https://supercedric.com/d/acme-2` — the layout, spacing and
-tone, not the branding.
+Visual reference: `https://supercedric.com/d/acme-2` — the experience: the agent
+starts talking, listens continuously, and a single End finishes it. Our layout
+is our own.
 
-### 5.2 Conversation rules
+### 6.2 Conversation rules
 
-- The agent asks only for data it cannot infer (at minimum: last name).
-- Before saving it reads back every field it filled and waits for an explicit
-  "yes". "Okay", "sure", "go ahead" count; silence does not.
+- The agent speaks first after `Start`: one fixed greeting in the chosen
+  language that says what it is and what can be asked. It costs no model turn.
+- It asks only for data it cannot infer (at minimum: last name).
+- Before saving a record it reads back every field it filled and waits for an
+  explicit "yes". "Okay", "sure", "go ahead" count; silence does not. A settings
+  page is different: its own Save is how a change is applied, so the agent makes
+  the change, saves it and reads the page back — it does not ask the visitor to
+  repeat the instruction.
 - "Wait", "stop", "cancel" aborts at the next checkpoint. A save already in
   flight is allowed to finish, then reported truthfully.
+- The mic listens continuously once enabled. It ignores knocks and clicks: a
+  recording uploads only after 200 ms of sustained voice, and the agent answers
+  only real speech.
+- Talking over the agent stops its speech within ~150 ms and the mic stays open;
+  the line is sent as soon as the turn's current step finishes.
 - A correction applies only to the named field. It must not restart the whole
   flow or create a second draft.
-- An unrelated question ("what is a Contact?") is answered from the current
-  page context without losing the draft.
+- An unrelated question is answered from the current section and the map
+  without losing the draft.
 - The agent never claims success it has not verified. If verification fails, it
   says what it sees.
 
-### 5.3 States
+### 6.3 States
 
-`IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING → DONE`
-plus `INTERRUPTED` and `FAILED`. Every transition is logged with a timestamp.
+Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
+conversation, `End` closes it, drops the draft, returns the CRM to Home and
+deletes the records this session created, `Start again` is a new one.
+The **turn** inside a live session is
+`IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING →
+DONE` plus `INTERRUPTED` and `FAILED`, each transition logged with a timestamp.
+The mic is one state for the whole session, not a per-turn toggle: off at
+`intro`, on after `Start`, toggled by its button, off at `End` and while paused.
 
-## 6. Invariants
+## 7. Invariants
 
-1. No save without an explicit confirmation in the current turn.
-2. One browser session per app session; one action at a time (serialized queue).
-3. Known operations use prepared knowledge; every step re-reads the live page
-   before acting. No blind clicking.
+1. No record is created or changed without an explicit confirmation in the
+   current turn; a settings page applies the change the visitor asked for through
+   its own Save.
+2. One browser session per app session; one action at a time.
+3. Every step re-reads the live page before acting. The map never substitutes
+   for the page: no blind clicking.
 4. Success means the saved record was re-opened and its fields compared. A
    successful click is not success.
 5. The model chooses among a fixed tool set. No `eval`, no arbitrary selectors
    from the model, no direct API calls to bypass the UI.
 6. Test records use a unique prefix (`Voice Test <timestamp>`) and are never
    deleted by the agent.
+7. A claim about the app is either read from the map, read from the live page,
+   or stated as unknown.
 
-## 7. Technical shape
+## 8. Technical shape
 
 - Runtime: Bun (or Node) + TypeScript.
 - Browser: Playwright, one bundled Chromium (headless by default), one tab.
 - Display: CDP `Page.startScreencast` feeds frames to a helper tab in the same
   Chromium, which encodes them as VP9 (60 fps, ~6 Mbit/s); the page decodes with
   WebCodecs and paints a canvas. Pointer and keyboard events go back through
-  Playwright, so the streamed card is genuinely interactive. No second window
-  for the reviewer to chase.
+  Playwright, so the streamed card is genuinely interactive.
 - UI: one static page + WebSocket; no framework required.
+- Knowledge: `site/espocrm.json`, built by `bun run crawl`.
 - Voice: STT → LLM tool calling → TTS. Realtime API is a swap-in later.
 - Session state: in memory.
 
-### 7.1 Tools exposed to the model
+### 8.1 Tools exposed to the model
 
-| Tool | Purpose |
-|---|---|
-| `openContactForm()` | Navigate to Contacts and open create form |
-| `fillContactField(field, value)` | Fill one field, reject unknown fields |
-| `readDraft()` | Return current form values and missing required fields |
-| `saveDraft()` | Click Save; only allowed after confirmation |
-| `verifyContact(name)` | Re-open the record and compare fields |
-| `cancelDraft()` | Abandon the form without saving |
+| Tool | Purpose | Status |
+|---|---|---|
+| `navigate(section)` | Open any section by name, from the map | built |
+| `readPage()` | The screen as data: kind, fields (`f1`…), actions (`a1`…), rows, counts, and the app's own messages | built |
+| `type(fieldId, value)` | Write into a field by handle — text, number, checkbox, a select option by name, or an existing record for a lookup; refuses when the handle no longer names the same field | built |
+| `click(actionId)` | Press a button, dialog button, or a row (`r1`) to open its record; refuses submit buttons | built |
+| `submit(actionId)` | Press a save button through the confirmation gate and report the app's answer | built |
+| `confirmDuplicate()` | Answer the app's duplicate prompt with Create, only after a separate yes | built |
+| `verify()` | Reopen the saved record and report which typed values it shows | built |
+| `remove()` | Remove the record that is open — only after a yes for that exact record; then prove it left the list | built |
+| `searchList(query)` | Type into the list's own filter and read what matches; a plain word is retried as `*word*`, because the app's filter matches from the start of the value; empty clears it | built |
+| `lookupSection(name)` | What a section is for, from the site map | built |
 
-Each tool validates arguments, has a timeout, and returns structured state plus
-a screenshot path for the log.
+Each tool validates arguments, has a timeout, and returns a typed result:
+`{ ok: true, value }` or `{ ok: false, code, message }`. Typing into a form
+starts or revises the draft, so any earlier yes is void; `submit` runs only when
+the gate holds a confirmation for the current revision, and the type it takes has
+no default. A refused save comes back as `validation`; a duplicate prompt comes
+back as `duplicate`, and nothing is created until the user agrees and
+`confirmDuplicate` clicks Create.
 
-### 7.2 Verified selectors (EspoCRM 10.1.5)
+### 8.2 Verified selectors (EspoCRM 10.1.5)
 
 - Login: button `Login` (password pre-filled).
 - Contacts: `#Contact`, create button `[data-action="create"]`.
-- Fields: `[data-name="firstName"]`, `[data-name="lastName"]`,
-  `[data-name="emailAddress"]`, `[data-name="phoneNumber"]`.
-- Save: `[data-action="save"]`.
+- Record scope: form fields only inside `.record .cell[data-name]`. The same
+  `[data-name]` attribute also appears in the navbar search and in list rows.
+- Fields: `firstName`/`lastName` are controls carrying their own `data-name`
+  inside the `name` cell. `emailAddress` (`input[type=email]`) and
+  `phoneNumber` (`input.phone-number`) carry **no** `data-name`; their name
+  comes from the cell above them.
+- Ignore selectize mirrors: an `input` inside `.selectize-input` or with
+  `autocomplete="new-password"` is a widget's copy, and `autocomplete="espo-dummy"`
+  marks an input that stands in for a picker. None of them accept a typed value.
+- Required: `.required-sign` inside the cell. The `name` cell marks first and
+  last name at once.
+- Validation errors: `.cell.has-error`; the message itself is shown as a toast,
+  not inside the cell.
+- Save: `[data-action="save"]` in `.detail-button-container`.
 - Do not match on visible labels: the same instance serves German and English.
 
-## 8. Failure handling
+## 9. Failure handling
 
 | Failure | Behavior |
 |---|---|
 | STT misheard a name or email | Read back the value; never save on a guess |
-| Field not found / UI changed | Screenshot, stop, report the step that failed |
+| Silence, a click, or noise reaches STT | The page needs 200 ms of voice before it uploads; a transcript that is only the model echoing its own prompt is dropped. Neither becomes a turn, so a quiet room costs nothing. |
+| Field not found / UI changed | Stop, report the step that failed |
 | Validation error on save | Read the message, ask for the missing data |
 | Demo reset or session lost | Re-login, re-open Contacts, report that the draft was lost |
-| Browser crash | Fail the session cleanly; no orphan processes |
+| Browser crash | The server relaunches Chromium once and says "restarting the browser" in the header; the next run works. A failed relaunch asks the viewer to reload. No orphan processes. |
 | User interrupts during save | Let the save finish, then report the actual state |
+| Map is stale | The live page wins; the agent says the section looks different and stops instead of guessing |
 
-## 9. Acceptance criteria
+## 10. Acceptance criteria
 
-Executable definition of done. All must pass on a clean machine.
+Executable definition of done for the finished prototype. Items 1–9 pass today;
+10–11 are the current work.
 
 1. `bun install && bun run dev` serves the page on `127.0.0.1:4173` and drives a
-   Chromium (headless by default; `HEADFUL=1` shows the window). The same build
-   is reachable at `https://cedric-demo.lamari.me` for a remote reviewer.
+   Chromium (headless by default; `HEADFUL=1` shows the window).
 2. Speaking "Create a contact for John Miller, john@example.com" ends with a
    saved contact that the agent re-opens and reads back correctly.
 3. "Last name is Müller" before saving changes only the last name; exactly one
    record exists afterwards.
 4. "Cancel" before saving leaves no record.
-5. An unrelated question mid-flow does not lose the draft.
+5. No record is saved without an explicit "yes"; a settings page applies the
+   change the visitor asked for through its own Save.
 6. Killing the browser mid-flow produces a clear error, not a hang.
-7. No save happens without an explicit "yes".
-8. Transcript and step log are visible during the whole run.
+7. Chat transcript and step rows are visible during the whole run.
+8. Without a key the page says so and accepts nothing.
+9. `bun run crawl` writes a map with every navigation section and the pages of
+   the Administration hub, and fails loudly if one does not open. (103 sections;
+   a scope with no list or no readable create form is recorded without that
+   view, not treated as a failure.) Every
+   section carries a one-sentence description, and re-crawling unchanged
+   screens makes no model calls.
+10. "What is this page?" on a Contacts list answers with the section name, what
+    it is for, and at least one real thing the visitor can do there.
+11. Asking that question mid-flow does not lose the draft or the current
+    section.
 
-## 10. Demo script (90 seconds)
+## 11. Demo script (90 seconds)
 
-1. Show the page, press the mic.
+1. Show the page, press the mic in the composer.
 2. "Create a contact for John Miller, john@example.com."
 3. Point at the browser filling the form.
-4. Interrupt: "Wait, his last name is Müller."
+4. Interrupt (talk over the agent): "Wait, his last name is Müller."
 5. Confirm: "Yes, save it."
 6. Show the opened record and the spoken verification.
-7. Optionally ask "What is a Contact?" to show context retention.
+7. Ask "What is this page?" to show that the agent knows the app.
 
-## 11. Open decisions (defaults chosen)
+## 12. Open decisions (defaults chosen)
 
 - Language: English UI and English speech. German demo is avoided.
+- Crawl: the UI only, not the app's metadata API — the agent acts through the UI,
+  so the map describes what the visitor and the agent can actually reach.
 - Voice: pipeline first, for debuggability; Realtime only if latency is poor.
 - Record cleanup: none. Unique prefix, no deletes.
-- Public link: not required for acceptance; add only if time remains.
+- Public link: one throwaway host for review; not part of acceptance.
 
-## 12. Where things live
+## 13. Where things live
 
+```
 src/
-  web/             the foundation; nothing here knows about the LLM
-    server.ts        HTTP, WebSocket, screencast, input queue
+  web/
+    server.ts        HTTP, WebSocket, screencast, input, turn wiring
     crm/             EspoCRM adapter: session, snapshot, actions
-    public/          our page: canvas, later the transcript and mic
-  core/            event log, session state machine, confirmations, tool contracts
-  voice/           stt.ts, tts.ts
-tests/             (planned) synthetic tests for slot extraction and tool validation
-docs/PRODUCT.md       this file
-docs/ARCHITECTURE.md  how it is built; behavior here wins if they disagree
+    site/            map loader and live page reads            (next)
+    public/          our page: the card, the chat, the composer, the mic
+  core/              agent loop, gate, tool contracts, prompt, limits
+  voice/             stt.ts, tts.ts
+scripts/
+  crawl.ts           builds site/espocrm.json                  (next)
+site/espocrm.json    the map                                   (next)
+tests/               synthetic gates, no network, no browser
+docs/PRODUCT.md      this file — behavior wins over ARCHITECTURE
+docs/ARCHITECTURE.md how it is built
+```
 
-## 13. How to verify
+## 14. Status
+
+Built: live display and input, CRM adapter and its gates, TTS + STT, the agent
+loop with seven tools, the confirmation gate, duplicate consent, limits, one
+driver per browser, barge-in, browser crash recovery, the chat shell, the
+crawler, `site/espocrm.json`, the cached section descriptions, the speech gates
+that keep silence out of the conversation, `navigate` over the map, `readPage` for what the screen holds right now,
+`searchList` over the list's own filter, a row handle for opening a record, and
+`lookupSection` for a section that is not on screen.
+
+Next, in order:
+
+1. `readPage()` + the current section in the prompt → questions answered (4.2).
+2. Mic as one session state; pause and End.
+3. Radius and spacing polish.
+
+## 15. How to verify
+
+- `docs/SCENARIOS.md` — the checklist this build must survive, phrase by phrase,
+  with the current status of each item.
+- `bun run scenarios` — the gate over that checklist: it starts its own server on
+  port 4174 with its own browser profile, says the lines to the real page, and
+  exits non-zero unless every check passes. Everything cancels except the hero
+  scenario, which creates one contact named `Voice Test Gate <stamp>`, corrects
+  it, saves it and reopens the record — the job's "complete the task" check is
+  therefore automatic. Costs about two cents per run and refuses to start if
+  that port is already in use.
+- `bun run tour` — the breadth gate: opens every section in `site/espocrm.json`,
+  reads it with the same engine the agent uses, searches each list for a token
+  that cannot exist and clears the filter, opens each create form, fills what is
+  required and typable, cancels without saving, and opens the first row of every
+  list to read its record. Required fields it cannot type (lookups, pickers) are
+  reported, not failed. Exits non-zero if any section will not open, read, leave
+  a form, or open a record.
+
+- `bun run fuzz` — seeded sessions: `--seed`, `--sessions`, `--steps`. Plays
+  short conversations on the real app (open sections, ask about a page, search a
+  list, create a contact and cancel) and checks after every turn that the turn
+  ended, no `error` row appeared, an action that claims a tool step has the tool
+  row to prove it, a page answer rests on a read taken after the last
+  navigation, and creating never saves. Replays exactly with the printed seed.
+  Costs about a cent per run.
+
+- `bun run voice` — the speech gate: synthesizes a line, sends it as audio over
+  the same WebSocket the microphone uses, and checks that the transcript appears,
+  the agent acts on it, a reply is spoken and no error row appears. It does not
+  cover the browser's microphone capture, VAD or barge-in; those stay manual.
+  See `docs/TESTING.md` for what each gate covers and what it does not.
 
 - `bun run typecheck` — types.
 - `bun run smoke` — the gate for the display/input layer: drives a real click and
   a real wheel gesture, exits non-zero unless every check passes (frames, frame
   gaps, no overscroll, click latency, form fields).
 - `bun run dev` — the live app on `127.0.0.1:4173`; the stream is VP9 encoded by
-  the browser itself (ARCHITECTURE §2). The viewer needs `WebCodecs`: Chrome,
-  Edge, Safari 16.4+ or Firefox 130+ on desktop.
-- `bun run measure [url] [--throttle]` — traffic, fps, worst frame gap, frame
-  age at paint and one-wheel latency over three scenarios; defaults to the local
-  app, takes the public URL as an argument. `--throttle` shapes the client to
-  10 Mbit/s and 80 ms, which is how the fps/quality tradeoff was measured. Exits
-  non-zero if the wheel never reaches a scroller.
-- Synthetic tests for the agent logic (slot extraction, tool validation,
-  confirmation gating) do not exist yet; they land with `core/`.
-- Acceptance checklist in section 9, run manually before recording.
+  the browser itself. The viewer needs `WebCodecs`: Chrome, Edge, Safari 16.4+
+  or Firefox 130+ on desktop.
+- Type a line in the composer and press Enter, or press one of the suggestion
+  chips: a chip is a quick action and sends its line as it is. Each agent line is
+  spoken (OpenRouter TTS) and appears as a bubble.
+- **Mic** in the field switches the input only (grey off, green listening, amber
+  hearing); typing keeps working with it off. **Pause** stops everything —
+  listening, speech and the composer — and becomes **Resume** (a triangle).
+  **End** closes the demo and leaves it as it was: chat wiped, CRM back on Home,
+  this session's records deleted.
+- **Mic** in the composer (needs `OPENROUTER_API_KEY` and a secure page): click
+  once, speak one sentence, and the words appear as a bubble on the right within
+  a few seconds (736–1182 ms of that is transcription; the rest is the VAD tail
+  and upload). The agent then acts on them. Audio is sent to OpenRouter for that
+  request; without a key the button stays disabled and the header says
+  `agent off`.
+- `bun run snapshot` — the CRM adapter gate: opens the Contact create form on its
+  own browser profile (`FLOW_PROFILE`, default `.browser-profile-flow`) and exits
+  non-zero unless every needed field is present and editable, field names are
+  unique, and Save/Cancel are there.
+- `bun test` — the synthetic gate: revision binding, duplicate consent, the
+  yes/no table, the tool loop with a stubbed model, the turn/lease/day budgets.
+  No network, no browser.
+- Voice limits, all overridable by env: 20 turns per minute per viewer, 400 per
+  process, 600 per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`,
+  `VOICE_DAILY_TURNS`). A curious visitor must not hit a cap before they are
+  done; the cap is a wallet guard, not a pace. The day counter lives in `.data/usage.json` and survives
+  restarts; the first viewer to speak holds the browser until they leave or go
+  quiet for two minutes.
+- `bun run flow` — the end-to-end drill: create `Voice Test <timestamp>`, correct
+  the last name, save behind the confirmation gate, reload the record by id and
+  compare every field; then show that a save without a name comes back as a typed
+  validation error; then cancel a filled form and prove by search that no record
+  appeared. It then creates a Case whose Account is picked inside the picker,
+  saves it and checks the record shows both the name and the account; finally it
+  removes both records and proves the list no longer holds them. Exits non-zero
+  at the first step that fails.
+- `bun run crawl` — builds `site/espocrm.json`; exits non-zero if any navigation
+  section fails to open. Takes about two minutes on its own profile
+  (`.browser-profile-crawl`), so it runs while the demo server is up. It cancels
+  every form it opens and creates nothing.
+- `bun run measure [url] [--throttle]` — traffic, fps, worst frame gap, frame age
+  at paint and one-wheel latency; defaults to the local app, takes the public URL
+  as an argument.

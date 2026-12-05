@@ -159,7 +159,7 @@ garbage), and every frame carries a send timestamp so the page can report its ag
 There is no fallback. A browser without `WebCodecs` shows that it cannot decode
 the stream instead of silently receiving nothing.
 
-The module layout and its dependency rules are in §12.The module layout and its dependency rules are in §12.
+The module layout and its dependency rules are in §13.
 
 ### Rubber band: deliberately absent
 
@@ -213,25 +213,87 @@ scrolls on `dy` and passes `dx` to a horizontally scrolling parent; a
 horizontal-only parent passes `dy` to the page; the page itself scrolls on `dy`.
 `deltaX` is forwarded end to end, so horizontal wheels are no longer dropped.
 
-## 3. Event log
+## 3. Site map
 
-Every state change, tool call, tool result and utterance appends one event:
+The map is what the agent knows about the app before it touches it: which
+sections exist, where they live, what a visitor can do in each. The live DOM is
+what it knows once a section is open. A turn uses both — the map chooses the
+section and the vocabulary, the page supplies the state.
 
-```ts
-type Event =
-  | { t: "state"; from: State; to: State; reason: string }
-  | { t: "user"; text: string; confidence?: number }
-  | { t: "agent"; text: string; kind: "ack" | "question" | "result" | "error" }
-  | { t: "tool"; name: ToolName; args: unknown; ms: number }
-  | { t: "toolResult"; name: ToolName; ok: boolean; result: ToolResult }
-  | { t: "draft"; revision: number; fields: Partial<Contact>; change: string }
-  | { t: "note"; text: string };
+Built by `scripts/crawl.ts` (`bun run crawl`): a Playwright run on the demo's own
+profile that logs in, reads the navigation (top menu and sidebar), opens every
+entry, and records one JSON object per section in `site/espocrm.json`. Built:
+103 sections — the 48 navigation entries, the Administration hub with its 53
+pages, and Scheduled Jobs — in about six minutes. It runs on its own profile and cancels every form
+it opens, so it never writes a record.
+
+```
+{
+  "app": "EspoCRM 10.1.5",
+  "builtAt": "2026-12-03T…",
+  "sections": {
+    "Contact": {
+      "label": "Contacts",
+      "route": "#Contact",
+      "what": "People and companies' contacts; the CRM's main list.",
+      "list":   { "columns": ["Name", "Email", "Account"], "actions": ["create", "search"] },
+      "create": { "fields": ["firstName", "lastName", …], "required": ["firstName", "lastName"] },
+      "detail": { "actions": ["edit", "delete", "stream"] }
+    }
+  }
+}
 ```
 
-`seq` and `ts` on every event. The UI renders the log; a `--replay <file>` mode
-replays a log into the same UI for debugging without a browser.
+**Semantic pass (measured).** Before building one, four questions were tried in
+parallel against six real screens — kind, field meanings, primary action, one-
+sentence summary — on `z-ai/glm-5.3-flash` and `anthropic/claude-haiku-5.5`,
+with a structural snapshot of the page (inputs, label/value pairs, buttons,
+rows, 0.6–1.6 KB):
 
-## 4. Turn routing
+| facet | result |
+|---|---|
+| kind | rules win: `has.table` / `has.record` / `has.form` are exact; both models confused the dashboard with a list or "other" |
+| field meanings | Haiku 100% (4/4, 3/3, 3/3 on form, form, record); GLM lost two of six answers to truncated JSON, and its 0% rows are that failure |
+| primary action | unreliable from labels alone ("Case" for "Create Case", `null` for "Edit"); structure decides: `.header-buttons [data-action=create]`, `.detail-button-container [data-action=save]` |
+| summary | good on both, one sentence as asked |
+| latency, 4 parallel calls | 1.8–8.4 s, Haiku median ~3.7 s |
+
+Conclusion: the parallel-facet idea is worth it **offline**, in the crawler,
+where its output is cached in the map by a structural hash; it is too slow for a
+spoken turn and adds a failure mode there. Structure and kind stay rules;
+semantic naming uses one call (fields + summary), not four. Haiku is the model
+to trust here; GLM Flash is cheaper but broke JSON on a third of the screens.
+
+Rules that keep the map honest:
+
+1. **Built offline.** The crawl never runs inside a turn; a turn reads the file.
+2. **Committed, one file.** Regenerated when the app changes, not on every start.
+   Startup compares the navigation labels with the map and logs a mismatch; a
+   stale map is a warning, never a crash.
+3. **Retrieved, not pasted.** A turn gets the current section plus its one-hop
+   neighbours — the whole file would cost more tokens than the conversation.
+4. **Never the truth.** Invariant 7.3: every action re-reads the live page. The
+   map may be wrong about the app; the page cannot be wrong about itself.
+5. **Descriptions are written once.** `what` is generated at crawl time from the
+   section's own text, and the section keeps a `textHash` of that text. A
+   re-crawl reuses `what` while the hash matches, so only changed screens cost a
+   model call; answering "what is this page" then costs nothing at runtime.
+
+## 4. Event log
+
+**As built.** One array in `server.ts`: `{ at: number; kind: "agent" | "user" |
+"tool" | "error"; text: string }`. Every append is broadcast as `type: "event"`,
+the last 200 are kept, and a viewer that connects mid-turn receives them as
+`type: "history"`. The chat is a projection of this array and nothing else, so
+no row reaches the page without a step behind it.
+
+**Design target, not built.** A structured event carrying state transitions,
+tool arguments and results, and draft revisions, plus a `--replay <file>` mode
+that feeds a saved log into the same UI without a browser. It becomes necessary
+when a conversation has to be read after the fact; with one process holding
+everything in memory it is not needed yet.
+
+## 5. Turn routing
 
 Three stages, tried in order. Each stage declares what it may produce.
 
@@ -247,7 +309,7 @@ Regex + grammar over the transcript, scoped by current state:
 L0 is the only stage allowed to emit `confirm`. It is intentionally narrow: a
 miss goes to L1, and a false positive is worse than a miss.
 
-**L1 — small model gate.**
+**L1 — small model gate (designed, not built).**
 Small, fast chat model with a 200-token prompt and a JSON-schema response:
 
 ```ts
@@ -263,9 +325,14 @@ irreversible turn. Published miss goes to L2 only when intent is `new_task` or
 `question`.
 
 **L2 — agent loop.**
-Tool-calling model with the six tools from PRODUCT.md §7.1, the live page
-snapshot and the draft. Produces `openContactForm`, `fillContactField`, etc.
-Its prose is not spoken; only its tool calls are executed.
+Tool-calling model with the tools from PRODUCT.md §8.1, the live page snapshot
+and the draft. Produces `navigate`, `click`, `type`, `submit` and the read tools,
+plus the one sentence it says about each step. Its words are spoken; the step only
+happens when the tool call runs.
+
+**As built.** L0 and L2 only. L1 was dropped on purpose: Haiku 5.5 follows the
+short prompt at ~1 s, and a second model in front of it added latency without
+catching the misses that matter — a missed "yes" is a re-ask, not a wrong save.
 
 Why this order: a network gate on "yes" would add 200–500 ms to the most
 frequent turn *and* make invariant 1 (no save without confirmation) depend on
@@ -280,7 +347,7 @@ contact name already in the draft, the exact email as typed). Every readback
 repeats the value, and values are never auto-corrected; a mis-heard name is a
 question, not a guess.
 
-## 5. State machine
+## 6. State machine
 
 ```
 IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING → DONE
@@ -290,135 +357,339 @@ IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERI
 
 - `interrupt` is a flag, checked **between** queue steps (checkpoints), never
   inside a step.
-- `EXECUTING` during `saveDraft` is a critical section: interrupt is latched and
+- `EXECUTING` during `submit` is a critical section: interrupt is latched and
   applied after the save resolves, then reported truthfully.
-- `FAILED` always carries the step name, the error and a screenshot path.
+- `FAILED` always carries the step name and the error.
 
-## 6. Draft, revision, confirmation binding
+**As built (stage C).** There is no table of states yet: one turn is
+`listen (client VAD) → think (model) → execute (tools) → await confirmation
+(gate) → verify`. The browser is owned by one turn at a time; the chat disables
+typing and the mic while a turn runs and merges a second line into an explicit
+"still working" answer instead of interleaving two drivers. The full table waits
+for an interrupt/pause UI that can act on it.
+
+## 7. Draft, revision, confirmation binding
 
 ```ts
-type Draft = {
-  fields: { firstName?: string; lastName?: string; email?: string; phone?: string };
-  revision: number;              // increments on every accepted change
-  source: Record<string, string>; // field → utterance that set it
+type GateState = {
+  open: boolean;
+  revision: number;               // bumps on every accepted change
+  confirmedRevision: number | null;
+  duplicatePrompt: boolean;       // the CRM asked "similar contact exists"
+  duplicateOk: boolean;           // and the user answered that question
+  // Deletion consent is bound to a record id and expires: the user said yes
+  // while that record was open, and nothing else can use that yes.
+  deleteTarget: { id: string; at: number } | null;
+  fields: Record<string, string>;
+  savedId: string | null;
+  savedUrl: string | null;        // where the CRM opened the saved record
 };
-type PendingConfirmation = { revision: number; snapshot: Partial<Contact>; at: number };
 ```
 
-- A confirmation is bound to `pendingConfirmation.revision`. Any edit bumps the
+- `isYes` / `isNo` are deterministic and table-driven (`tests/gate.test.ts`):
+  "yes", "okay", "save it" approve; "yes, but change the email", "no", "wait"
+  do not. The model never decides whether a yes counts.
+- A confirmation is bound to the revision it was given for. Any edit bumps the
   revision and voids the confirmation; the agent asks again.
-- `saveDraft` refuses when `pendingConfirmation.revision !== draft.revision`.
-- Before confirmation is spoken, `readDraft()` reads the **live DOM** and the
-  draft is reconciled with it. A divergence (autocomplete, a human clicking in
-  the visible window) is spoken and requires a fresh "yes".
-- A correction touches one field and re-reads back only what changed plus the
-  fields whose values depend on it. No second draft, no reopened form.
+- `submit` is refused by the server unless
+  `confirmedRevision === revision`.
+- A duplicate prompt is a second question: `markDuplicate()` voids the save
+  confirmation, and `confirmDuplicate` stays refused until a new yes
+  (`canConfirmDuplicate`). Editing a field voids that consent too.
+- After saving, the values stay in the gate so `verify` can compare them
+  against the record the CRM shows.
+- A yes while a record is open also arms deleting that record for two minutes;
+  opening another record, navigating, or saving clears it. `remove` is refused
+  until that arm exists, and after the click it proves the record is gone by
+  searching the list for its label — the record's old URL still renders a stale
+  view, so the URL proves nothing.
+- The gate binds consent for the *agent*. `End` is the visitor's own click, so
+  the server removes the records this session created without asking again: the
+  saved ids sit in a session map, and after the goodbye it deletes each one,
+  leaves Home on screen, and logs any record it could not remove. A new `Start`
+  waits for that cleanup, so the two never drive the browser at once. An
+  **edited** record is saved but never enters that map — the tool notes whether
+  the form sat on `/view/` before saving, so End cannot delete demo data someone
+  merely changed.
 
-## 7. Tools
+## 8. Tools
 
 Each tool is a thin, validated wrapper; the model never selects a CSS selector,
-never passes JS, never calls the CRM API.
+never passes JS and never calls the CRM API. The schemas are in
+`src/core/tools.ts`.
+
+An **edit** form keeps the record's `/view/` route, so the route alone cannot
+tell it from a read-only view: a record whose own cells have editable controls is
+a `form`. Without that, typing on an edit screen was not a draft and the gate
+could never confirm the save. A view still has the Stream comment box (an
+editable textarea with no cell), which is why only cell fields count.
+
+A list is read as it is loaded: the CRM shows its first page (eight rows in the
+demo), `total` carries the real count, and the foot's `Show more` is exposed as
+a `list` action, so the model can click it and read again instead of declaring
+the rest invisible. The snapshot holds up to 30 rows.
+
+The screen tools are generic: `readPage` returns the `screen.ts` model with
+handles, `type`/`click`/`submit` act by handle and re-check it first, and
+`submit` is the only way to save — `click` refuses submit and destructive
+buttons, and the gate still decides whether this draft may be saved or this
+record removed. A form that is not a record — no `/create` or `/view/` route and
+no open dialog — is the one exception: its Save applies the change the visitor
+asked for, so `submit` does not wait for a second yes there; the tool reports
+"applied the change" and the agent reads the page back. `confirmDuplicate` answers the app's duplicate prompt after a
+separate yes; `verify` reopens the saved record.
+Every tool call is logged to the console with its arguments, outcome and
+duration (`tool type fieldId=f3 value=Held ok 480ms "status = Held"`): the chat
+shows what happened, the log says why a turn spent seconds on one screen.
+
+`searchList` sends the visitor's word to the app's filter and, when the app finds
+nothing, retries once as `*word*` — Espo matches from the start of the value, so
+"boss" misses "Meeting with Boss" while "*boss*" finds it. The engine means the
+substring a person means.
+
+The map and list tools (`navigate`, `lookupSection`, `searchList`) sit alongside
+them; a row is opened by `click(r1)`, so there is no separate record tool.
 
 ```ts
-type ToolResult =
-  | { ok: true; state: PageSnapshot; screenshot: string; changed?: string[] }
-  | { ok: false; error: ToolError; state?: PageSnapshot; screenshot: string };
+type ToolOutcome = { ok: boolean; content: string; log?: string };
 ```
 
-Common envelope for every tool: argument validation (field names from a closed
-enum, values length-capped), 10 s timeout, one entry in the `ActionQueue`, one
-screenshot to `screenshots/<seq>-<tool>.png`, one `toolResult` event.
+`content` is the JSON the model reads; `log` is the one line the chat shows
+("lastName = Müller", "saved Anna Weber"). Refusals are *content*, not crashes: a
+save without confirmation returns "refused: the user has not confirmed this
+exact draft", and the model asks. Argument validation happens in the adapter
+(closed field enum, empty values rejected).
 
-## 8. CRM adapter
+## 9. Reading and acting
 
-Two layers so the EspoCRM specifics stay readable and replaceable:
+Three layers, so the EspoCRM specifics stay readable and the engine stays general:
 
-- `snapshot.ts` — DOM → `PageSnapshot`: `{ url, view, fields: {name, value,
-  editable}[], required: string[], validationErrors: string[], buttons: string[] }`.
-  Built from `[data-name]` attributes and `data-action` values, never from
-  visible labels (PRODUCT.md §7.2).
-- `adapter.ts` — the flow: ensure session (login button, password pre-filled),
-  navigate `#Contact`, create, fill, save, verify.
+- `screen.ts` — one page as data: kind, fields with handles, actions with
+  handles and roles, visible rows, and the app's own messages. Rules decide the
+  structure: `.record` with `.field` is a record form, `.list th` is a list, an
+  open `.modal` is a dialog whose buttons are actions. Each handle is written
+  onto its element as `data-agent-handle`, so an action finds it again without a
+  selector. EspoCRM enums are a hidden `<select>` plus a selectize widget; the
+  visible wrapper carries the handle, the chosen items are the value, and the
+  **choices come from `select.selectize.options`** — the mirrored `<select>`
+  holds only the current one, which is why "Theme = Dark" looked impossible for
+  a while. A cell on an inactive tab is not on the screen and is skipped, not
+  reported as read-only. A tab strip (`button[data-tab]`) and an administration
+  hub's links (`.admin-content-section a[href^="#"]`) are actions like any other,
+  with `role: "tab"` for the former; without them Preferences and Administration
+  were pages the agent could see but not enter. The site hints — `data-name`,
+  `.field`, `data-action`, selectize — live in that one `evaluate`.
+- `act.ts` — `type`, `click`, `submit`: re-read the page, prove the handle still
+  names the same labelled thing, then act. A select is opened, filtered and an
+  option taken; a lookup opens the app's own picker, searches it and takes a row,
+  then proves the hidden id was set — a typed name alone is not a link. A select
+  choice rebuilds the control and drops its handle, so the proof is read from
+  the field's cell by name; reading it from the marked element waited out a
+  locator timeout on every change (measured 33 s per select, now ~0.1 s). `click`
+  refuses submit buttons; `submit` takes `{ confirmed: true }` and reads the
+  app's answer: a record, the cells it rejected, a duplicate prompt, or — on a
+  settings page, which saves in place — the Save button going and the CRM's own
+  "You have not modified the record" for a no-op. `saveResult` reports a
+  in-place save as "applied the change" and a no-op as "unchanged", because a
+  save that worked must never be described as a failed record save.
+- `verify.ts` — reopens the saved URL, reloads so the values come from the CRM,
+  and checks that every typed value is shown. Comparison is by value, not by
+  field name, because a detail view may merge two fields into one cell.
+
+`crm/snapshot.ts` still reads the draft's fields for the confirmation gate, and
+`scripts/snapshot.ts` remains its own adapter gate.
+
+**Duplicate prompt.** EspoCRM answers Save with a modal when a contact with the
+same name may already exist (the check is on the name, not the email), so
+nothing is created until that prompt is answered. `submit` reports the duplicate,
+the gate asks the user a second question, and `confirmDuplicate` clicks the
+prompt's Create. While that prompt is open, a plain `click` cannot press Create.
 
 **Identity for verification.** There is no id before saving. After save the
-detail view URL carries the record id (`#Contact/view/<id>`); `verifyContact`
-opens that URL, compares every filled field and returns a `VerificationReport`
-with per-field `{expected, actual, ok}`. If the id cannot be read, fall back to
-a search by the unique prefix `Voice Test <timestamp>` and report the weaker
-match as weaker.
+detail view URL carries the record id (`#<Scope>/view/<id>`); the gate stores
+that URL and `verify` reloads it. A value that is not shown is reported as
+missing, never assumed.
 
-## 9. Voice
+## 10. Voice
 
-Verified against OpenRouter docs (STT/TTS guides, fetched 2026-12-01).
+Verified against OpenRouter docs (STT/TTS guides, fetched 2026-12-03).
 
 | Leg | Endpoint | Notes |
 |---|---|---|
-| STT | `POST /api/v1/audio/transcriptions` | base64 JSON or multipart; `wav`/`webm`/`mp3`; `language: "en"`; `keyterms`/`prompt` for names. **Request/response only — no streaming.** Provider timeout 60 s per request. |
-| TTS | `POST /api/v1/audio/speech` | raw byte stream; `pcm` for lowest latency, `mp3` for storage; `voice` is model-specific; `instructions` for tone where supported. |
-| LLM | `POST /api/v1/chat/completions` | L1 gate model and L2 agent model, both configured by env. |
+| STT | `POST /api/v1/audio/transcriptions` | base64 JSON; `webm`/`wav`/`mp3`; `language` = the session's code; `prompt`/`keyterms` for names. **Request/response only — no streaming.** |
+| TTS | `POST /api/v1/audio/speech` | raw bytes; we ask for `mp3` (128 kbit/s ≈ 16 KB/s, ~36 KB per line). `voice` is model-specific. |
+| LLM | `POST /api/v1/chat/completions` | one OpenRouter key covers all three legs. |
 
-Consequences:
+**TTS as built.** `voice/tts.ts` calls `/audio/speech` with
+`elevenlabs/eleven-flash-v2.5` ($40 per 1M characters, ~250 ms per line), the
+session's voice and an explicit `provider.options.elevenlabs.language_code`, so a
+German line is not read with English phonetics. Results are cached in memory by
+`model|voice|language|text` (20 MB / 500 entries), so a repeated demo line costs
+nothing and starts instantly, and the same words in another language are a
+different recording. The
+character budget (`voice.chars`, 40k ≈ $1.6) counts only cache misses and turns
+the voice off, with one honest line in the chat, when it runs out. No key means
+no voice and the header says `agent off`.
 
-- **Endpointing is client-side.** The page runs VAD on the mic stream with
-  `echoCancellation: true`; on end-of-speech (≈500 ms of silence) it sends the
-  whole utterance. Barge-in is therefore a client VAD event, not an STT event.
-- **Latency budget** (end of user speech → first agent sound):
-  VAD tail 500 ms + STT 400–900 ms + L0 0 ms / L1 250–600 ms + TTS first byte
-  150–400 ms. Target < 1.5 s; canned lines land under it.
-- **TTS cache.** Fixed phrases ("Save?", "Opening Contacts", "Cancelled", "I
-  could not find that record") are synthesised once at startup, cached as files
-  in `cache/tts/` keyed by `hash(text + voice)`, and replayed locally.
-- **Never mute the mic while speaking** and never trigger on your own voice:
-  client VAD is gated for a short tail after speech output starts, plus browser
-  echo cancellation. If the user talks over the agent, TTS stops on the VAD
-  event within ~100 ms.
+**The language is chosen, not guessed.** `web/languages.ts` holds one row per
+offered language — English, German, French, Spanish, Italian, Dutch, Polish,
+Russian — with the greeting and three opener chips written in it, the voice the
+TTS uses, the English name the prompt asks for, and the code the recognizer
+takes. The session starts in `VOICE_STT_LANGUAGE` and changes only when a page
+sends `{type:"language", code}`; the same message rewrites the one language line
+of the system prompt, and the broadcast carries the new openers, so the reply,
+the chips and the strip follow. The picker sits on the intro card and in the
+header; a page adopts its browser's language only while the demo has not
+started, and a manual choice is kept in `localStorage` so a reload does not undo
+it. No detector runs on the audio: a phrase like "open cases" cannot be told
+from Dutch or German, and a wrong guess is worse than a chosen default.
 
-## 10. What may be said, when
+**When the guess is still wrong.** Measured: `gpt-4o-mini-transcribe` transcribes
+the spoken language even when a wrong `language` hint is forced (Russian audio
+with `language: "en"` came back as `"Открой контакты."`), so the recognizer is not
+the fragile part — dropping non-Latin text was. Two guards remain. A transcript
+that is empty or an echo of the prompt is retried once without a language hint;
+if that fails too, no turn is made. And a transcript with Cyrillic while the
+session is not Russian switches the session to `ru` through `applyLanguage`, so
+the reply, the voice and the next chips are in the language that was actually
+spoken. Latin languages cannot be told apart by script, and no detector is
+guessed at: the picker is the answer there.
+
+**Voice off is the visitor's switch.** The avatar in the chat head sends
+`{ type: "mute" }`; the server drops the line before synthesis, so a muted demo
+costs no TTS and runs faster, while the words still land in the chat. The state
+lives on the server and rides in `hello`, so a reload keeps it; `Start` turns the
+voice back on, because a muted greeting reads as a broken demo.
+
+**Suggestions after a turn.** `suggest.ts` makes one small `response_format:
+json_object` call with a brief of the screen as it is now (section, kind,
+columns, first rows, field labels, buttons) plus the last exchange, and keeps at
+most three lines that are short, unique and non-destructive (`cleanChips`). It
+starts the moment the answer line is written — the screen is already final — so
+the lines are written while the answer is still being spoken, not after it. Only
+an answer to a turn triggers it: the opening greeting leaves the fixed openers
+alone. The call runs with reasoning off: three short lines needed none, and the
+same prompt took 2.4 s with it on against 0.7 s with it off. It never blocks the
+turn, and a newer turn or `End` bumps a serial so a late answer is dropped. No
+call, a slow call or an unusable answer leaves the previous chips in place — the
+demo never waits on them.
+
+**The waves are the real voice.** The page attaches an `AnalyserNode` to each
+speech element and reads its RMS every frame, smoothing up fast and down slowly.
+The rings are driven by **onsets in the voice**, not by a timer: each frame takes
+the 256-bin spectrum, sums the positive frame-to-frame changes (spectral flux),
+and fires when that crosses 1.5 × its own slow average — the crossing, not every
+frame above it. 150 ms is the floor between rings, and a held vowel (no onsets)
+gets a heartbeat at 950 ms. Each ring scales from 0.98 to 1.42 (34 → 48 px) and
+fades over 1.2 s; its peak opacity follows the level (0.5–0.85), and every other
+ring is blurred by 0.7 px at 45% of that. A 16%-opacity ring stays around the
+mark at rest. The size is capped by the card's corner: past ~50 px the top-left
+arc would be clipped. Without an analyser the page falls back to a synthetic
+level and the heartbeat alone drives the rings.
+`prefers-reduced-motion` skips the loop and the rings entirely.
+
+**Narration stays in step.** The server sends a line, then waits for the viewer's
+`spoken` ack (20 s cap) before the script continues. That is why a demo takes
+~20 s with sound instead of ~8 s. If no viewer is connected the line is not
+synthesised at all — paying for audio nobody hears is waste.
+
+**STT as built.** `voice/stt.ts` posts one base64 `webm` utterance to
+`/audio/transcriptions` with `openai/gpt-4o-mini-transcribe`, `language: "en"`
+and a prompt that names the demo's people. Measured 736–1182 ms for 1.6–8 s of
+speech; add the page's 700 ms VAD tail and upload. The page records while the
+agent speaks too, only to hear the barge-in; a captured line is not uploaded
+while a turn runs, it waits for the turn to end. `voice.sttTurns` (300) caps
+requests per process. The composer posts the same `text` message, so there is
+one entry point for words.
+
+**Silence is not speech, twice over.** Two gates keep a quiet room out of the
+conversation: the page uploads only after 200 ms of voice above its own noise
+floor (four VAD ticks), and the server drops a transcript that is mostly the
+STT prompt (models answer silence by repeating their prompt — observed four
+times out of seven utterances on the live demo). Measured with a synthetic
+silent microphone: 4 s of silence sends 0 utterances, a 900 ms tone sends 1, and
+the resulting prompt echo is logged as `stt … ignored`, with no turn and no
+spoken reply.
+
+**Privacy.** With a key set, recorded audio leaves the machine for OpenRouter,
+and only then. Without a key no microphone is offered at all.
+
+## 11. What may be said, when
 
 | Event | Spoken |
 |---|---|
 | tool started | ack from a template (`Opening Contacts…`) |
 | tool step exceeding 1.5 s | progress line (`Still filling the form…`) |
 | tool failed | step name + what was seen + screenshot is in the log |
-| `saveDraft` ok | `Saved.` — nothing more |
-| `verifyContact` ok | field-by-field readback composed from `VerificationReport` |
-| `verifyContact` failed | what actually differs, verbatim |
+| `submit` ok | `Saved.` — nothing more |
+| `verify` ok | readback composed from `VerifyReport` |
+| `verify` failed | which values the record does not show, verbatim |
 
 Model output never becomes a success claim. If the model wants to say
 "Done!", it is discarded and replaced by the composed line.
 
-## 11. Failure → user-visible behavior
+## 12. Failure → user-visible behavior
 
-Inherited from PRODUCT.md §8, mapped to code:
+Inherited from PRODUCT.md §9, mapped to code:
 
 | Failure | Code path |
 |---|---|
-| Field missing | `snapshot` lacks the field → tool returns `fieldNotFound` + screenshot |
-| Validation error on save | `validationErrors` from the DOM → agent asks for the missing value, stays in `EXECUTING` |
+| Field missing | `type` finds no such handle on the live screen → typed refusal, the model reads the page again |
+| Validation error on save | `saveAnswer` reads the cells with `.has-error` → agent asks for the missing value, stays in `EXECUTING` |
 | Demo reset | login probe fails → re-login, report draft loss, back to `IDLE` |
-| Browser crash | `page.on("crash")` + closed-context handler → `FAILED`, browser killed, no orphan process |
-| STT empty/garbage | one re-ask, then `unclear` → ask user to repeat |
-| Interrupt during save | latch, let save finish, `verifyContact`, report actual state |
+| Browser crash | `page.on("crash")` + context-close handler → `recoverBrowser`: viewers see "restarting the browser", Chromium relaunches once, the encoder tab is recreated; actions refuse until `ready`. A failed relaunch asks for a reload. Verified by killing the Chromium process: status in 2–4 s, live again in 6 s, demo ran afterwards. |
+| STT empty/garbage | empty text is not published; the turn is dropped, the user repeats. No re-ask loop: the model never saw it. |
+| Interrupt during save | latch, let save finish, `verify`, report actual state |
 
-## 12. Modules
+## 13. Modules
 
 ```
 src/web/            the foundation: transport, the CRM adapter, our own page
   server.ts           HTTP + WebSocket + screencast + input queue
   crm/browser.ts      Chromium session, profile, login, page-level rules
-  crm/snapshot.ts     semantic snapshot of a page            (step 2)
-  crm/actions.ts      typed actions: click, fill, scrollIntoView  (step 3)
-  public/index.html   our page: canvas, later the agent rail
-src/core/           everything LLM: event log, draft/revision/confirmation, tool contracts
-src/voice/          stt.ts, tts.ts, vad.ts (client), cache.ts
-tests/              router.test.ts, confirmation.test.ts, tools.test.ts, stateMachine.test.ts
+  crm/snapshot.ts     the draft's fields for the confirmation gate
+  screen.ts           one page as data: kind, fields (f1…), actions (a1…), rows,
+                      messages — rules, not a model
+  act.ts              type/click/submit by handle; re-checks the handle first,
+                      reads the app's answer to a save
+  verify.ts           reopen a saved record and check it shows the typed values
+  suggest.ts          three next lines from the live screen, written by a small
+                      model and filtered; failing is allowed
+  result.ts           the shared `{ ok, value } | { ok: false, code, message }`
+  site/map.ts         loads site/espocrm.json and resolves a spoken section name
+  crm/navigate.ts     opens a section by its map route (in-page, no reload)
+  crm/search.ts       types into the list's own text filter and reads the result
+  public/index.html   our page: the card, the chat, the composer, the mic
+src/core/           the agent: one turn loop, the gate, tools, prompt
+  agent.ts            runTurn: model → tools → results, 20 steps then a pause
+  gate.ts             draft revision + confirmation binding + duplicate consent
+  limits.ts           per-minute and per-process turn budget
+  lease.ts            one driver per browser, expiring after two idle minutes
+  spend.ts            the persisted daily turn ceiling
+  tools.ts            the tool schemas the model sees
+  llm.ts              OpenRouter chat, OpenAI-compatible
+  prompt.ts           the system prompt
+  context.ts          map section + live page → the model's facts              (next)
+src/voice/          tts.ts (in-memory cache), stt.ts; the VAD lives in the page
+scripts/
+  crawl.ts            builds site/espocrm.json (with cached descriptions), exits
+                      non-zero on a section that will not open
+  tour.ts             every section: open, read, search, create → fill → cancel
+  fuzz.ts             seeded sessions of safe steps with per-turn invariants
+  voice.ts            one synthesized utterance through STT, turn and TTS
+  harness.ts          a viewer for the gates: own server, profile, silent mic
+  flow.ts             the end-to-end drill
+  snapshot.ts         the CRM adapter gate
+  measure.ts          the transport measurements
+site/espocrm.json    the map, committed (36 KB)
+tests/              gate.test.ts, agent.test.ts, limits.test.ts (synthetic, no network)
 ```
 
 The split is by dependency direction, not by layer name:
 
 - `server.ts` may import `crm/`; `crm/` never imports the server.
-- `core/` imports nothing from `web/`. Tool *contracts* live there; the EspoCRM
-  implementations of those tools live in `crm/actions.ts`.
+- `core/` imports nothing from `web/`. Tool *contracts* live there; the screen
+  implementations live in `web/screen.ts`, `web/act.ts` and `web/verify.ts`.
 - `public/` is what the browser receives; nothing in it knows about EspoCRM.
 
 That is what makes the foundation stable: the agent can be built, replaced or
@@ -428,7 +699,7 @@ Interfaces `Stt`, `Tts`, `Llm`, `CrmAdapter` are the only seams. Swapping in a
 Realtime speech-to-speech API replaces `voice/*` plus the turn routing entry
 point; the state machine, confirmations and CRM adapter stay untouched.
 
-## 13. Configuration
+## 14. Configuration
 
 Every value lives in **`src/web/config.ts`**, with the numbers the measurements in
 §2 led to. Env vars only override them for a one-off run — a slower link, another
@@ -441,10 +712,35 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `stream.bitrate` | 8 Mbit/s | VP9 target; lands at 5.7–6.7 Mbit/s on the demo |
 | `crm.url` | demo.us | EU demo answers ~3x faster from here |
 | `crm.profile` | `.browser-profile` | keeps the demo session across restarts |
+| `voice.model` | `elevenlabs/eleven-flash-v2.5` | low-latency conversational TTS, $40/1M chars |
+| `voice.suggestModel` | `anthropic/claude-haiku-5.5` | writes the three next-line chips; one tiny call per turn |
+| language table | 8 rows | `src/web/languages.ts`: code, label, English name, ElevenLabs voice, greeting, three openers |
+| `voice.chars` | 40 000 | paid characters per process (≈$1.6), cache misses only |
+| `voice.sttModel` | `openai/gpt-4o-mini-transcribe` | one request per utterance, ~$0.003/min |
+| `voice.sttTurns` | 300 | hard cap on transcribed utterances per process |
+| `voice.agentModel` | `anthropic/claude-haiku-5.5` | followed the flow at ~1 s per call; gpt-5-nano needed reasoning and misread names without it |
+| `voice.turnsPerMinute` | 20 | a fast, curious visitor finished 7 turns in a minute and hit 8; 20 leaves room without allowing a loop |
+| `voice.maxTurns` | 400 | per process, bounded even if the day counter is reset |
+| `voice.dailyTurns` | 600 | persisted in `.data/usage.json`, survives restarts (~$1.4/day worst case) |
 | `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
 
 Test and ops seams are listed there too, so they are discoverable:
-`HEADFUL`, `BROWSER_CDP_URL`, `SKIP_LOGIN`, `OSCROLL`, `ALLOWED_ORIGIN`.
+`HEADFUL`, `BROWSER_CDP_URL`, `SKIP_LOGIN`, `OSCROLL`, `ALLOWED_ORIGIN`,
+`VOICE_TTS_MODEL`, `VOICE_TTS_CHARS`, `VOICE_STT_MODEL`,
+`VOICE_SUGGEST_MODEL`,
+`VOICE_STT_LANGUAGE`, `VOICE_STT_PROMPT`, `VOICE_STT_TURNS`, `VOICE_AGENT_MODEL`,
+`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`.
+
+Each turn logs the model's own `usage.cost` and what is left of the day, e.g.
+`turn 7.8s llm $0.00042 left today 299 "His email is john@example.com"`. The
+TTS side is bounded by `voice.chars`, the STT side by `voice.sttTurns`.
+
+The model request sets `reasoning: { effort: "minimal" }`: tool choice needs no
+chain of thought. Measured on gpt-5-nano, 4.8 s and 384 reasoning tokens became
+0.75 s and none. Haiku ignores the field and answers in ~1 s.
+
+`OPENROUTER_API_KEY` is the one secret: read from the environment, never from a
+file in this repo. Without it the agent is silent and the header says `agent off`.
 
 `ALLOWED_ORIGIN` is a comma-separated addendum to the two loopback origins. The
 socket is what drives a logged-in CRM, so a page from anywhere else is refused
@@ -474,21 +770,22 @@ The same build runs on a VPS so a reviewer can open it from anywhere:
   `wss` and why the public origin is in `ALLOWED_ORIGIN`.
 
 Nothing is exposed on a public IP: the port is loopback and the tunnel is the
-only way in. Deployment as a product feature stays out of scope (PRODUCT §4);
+only way in. Deployment as a product feature stays out of scope (PRODUCT §5);
 this is a hosting choice for review, not a deliverable subsystem.
 
 Model ids are env, not constants: the choice is expected to change after the
 first latency measurement.
 
-## 14. Deferred (decided defaults)
+## 15. Deferred (decided defaults)
 
-- No persistence: state in memory, event log written to `logs/<session>.jsonl`.
+- No persistence: state in memory, and the event log lives in the process — it
+  disappears with a restart.
 - No queue persistence, no retries of a failed tool beyond one snapshot re-read.
 - No multi-turn memory beyond the current draft and the last page snapshot.
 - `--replay` and the screenshot log are the debugging story; no external
   observability.
 
-## 15. Build order
+## 16. Build order
 
 Vertical slices, each ending in something observable. Steps 1–3 prove the
 browser without any AI; voice comes last because it is the easiest part to fake
@@ -497,15 +794,28 @@ and the hardest to debug.
 | # | Slice | Done when |
 |---|---|---|
 | 1 | Chromium + display layer: launch, login, screencast into a canvas, input forwarded | click and typing drive the real UI; fps and input→frame measured; scroll exact on both axes — **done** |
-| 2 | `snapshot.ts`: Contacts → create form → semantic field snapshot | field names match §7.2, screenshot of the form |
-| 3 | `adapter.ts` + `bun run flow`: fill, read back, save, reopen by record ref, compare | contact exists in the demo, per-field `ok` on stdout |
-| 4 | Server + page shell: step timeline, draft card, transcript, debug drawer | the scripted flow narrates itself live on the page |
-| 5 | TTS from templates + canned-phrase cache | spoken ack and readback, audible gaps measured |
-| 6 | STT + client VAD, mic button | speech lands in the transcript, latency measured |
-| 7 | L0 gate: confirm / cancel / single-field correction | "yes" moves state; "cancel" leaves no record |
+| 2 | `snapshot.ts`: Contacts → create form → semantic field snapshot | field names match PRODUCT §8.2, screenshot of the form — **done** (`bun run snapshot`) |
+| 3 | `actions.ts` + `bun run flow`: fill, read back, save, reopen by record ref, compare | contact exists in the demo, per-field `ok` on stdout — **done** (a rejected save and a cancelled draft are covered too) |
+| 4 | Server + page shell: chat transcript, composer, stream state | a typed turn appears as bubbles with its tool steps — **done** (chat shell; a chip sends its line) |
+| 5 | TTS from templates + canned-phrase cache | spoken ack and readback, audible gaps measured — **done** (in-memory cache; template parsing waits for the agent loop) |
+| 6 | STT + client VAD, mic button | speech lands in the chat, latency measured — **done** (`Mic` in the composer; 736–1182 ms per utterance) |
+| 7 | L0 gate: confirm / cancel / single-field correction | "yes" moves state; "cancel" leaves no record — **done** (`core/gate.ts`, `tests/gate.test.ts`) |
 | 8 | L1 gate: small model with `confidence`, `unclear` → re-ask | a paraphrase confirms, mumbling re-asks |
-| 9 | L2 agent loop with the six tools | the PRODUCT §3 scenario end to end, by voice |
-| 10 | Failure handling + replay: browser crash, demo reset, log replay | killing the browser gives a clear error, not a hang |
+| 9 | L2 agent loop with the tools | the PRODUCT §4.3 scenario end to end, by voice — **done** (7 tools, spoken turns of 6–10 s, mostly narration) |
+| 10 | Failure handling + replay: browser crash, demo reset, log replay | killing the browser gives a clear error, not a hang — **crash recovery done** (killing Chromium: status in 2 s, live again in 6 s, next demo passes); log replay still open |
+| 11 | `bun run crawl` → `site/espocrm.json` | every navigation section is in the file with label, route and views; a section that fails to open fails the run — **done** (103 sections, 47 lists, 58 create forms, `crawl: PASS`) |
+| 12 | Section descriptions in the map | every section has `what`; a re-crawl of unchanged screens makes 0 model calls — **done** (49 described, 0 made on the second run) |
+| 13 | `navigate(section)` over the map | "go home" and "open the calendar" move the real browser; an unknown name comes back with the known ones — **done** |
+| 14 | `readPage()` + map section in the prompt | "What is this page?" and "how many cases?" answer from the live page — **done** (measured: "12 cases in total", page description, 2.1–3.7 s per turn) |
+| 15 | `searchList(query)` | a case that is not among the visible rows is found by its words, including a word from the middle of the name (`*word*` retry); a query with no match answers "none" — **done** |
+| 16 | `click(r1)` on a row | "what's in it?" opens the record through its row handle; a changed row is refused as stale — **done** |
+| 17 | `lookupSection` from the map | "what do invoices do?" and "deals" answer from the map; an unknown word is refused with the section list — **done** |
+| 18 | Session: intro card, greeting, End, Start again | the first click unlocks sound and the mic; the agent speaks first; End closes and a restart begins clean — **done** |
+| 19 | `bun run scenarios` gate | its own server and profile on 4174; 19 checks from SCENARIOS.md, including the hero save; exits non-zero on a failed check — **done** (PASS twice in a row, port released after) |
+| 19b | `bun run tour` gate | every section: open, read, search a token that cannot exist, clear, create → fill required → cancel — **done** (49/49, PASS twice) |
+| 19c | `bun run fuzz` gate | seeded sessions of safe steps with per-turn invariants (turn ended, no error row, tool row for a claimed step, read after navigation, create never saves) — **done** (seeds 4242 and 777, 61 turns) |
+| 19d | `bun run voice` gate | TTS → STT → turn → spoken reply over the page's socket; PASS twice (STT 1.0–1.2 s) |
+| 20 | Mic as one session state, pause and End | the mic opens on Start, survives turns, pauses on its own button, closes on End — **done** | the mic stays on between turns; End closes it and the run |
 
 One rule that outranks the order: **the confirmation gate exists before the
 first save**. Step 3 has no voice, so confirmation arrives as an explicit
