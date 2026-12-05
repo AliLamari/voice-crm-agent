@@ -48,7 +48,6 @@ export type UiStrings = {
   micSent: string;
   micHearing: string;
   introBadge: string;
-  introExamples: string;
   introTitle: string;
   introText: string;
   language: string;
@@ -112,7 +111,6 @@ export const LANGUAGES: Language[] = [
       micSent: "sent, transcribing…",
       micHearing: "hearing…",
       introBadge: "Live demo",
-      introExamples: "Say, for example",
       introTitle: "Talk to the EspoCRM agent",
       introText:
         "It drives the real EspoCRM: opens sections, finds records, fills forms and answers from the screen.",
@@ -162,7 +160,6 @@ export const LANGUAGES: Language[] = [
       micSent: "gesendet, transkribiere…",
       micHearing: "höre…",
       introBadge: "Live-Demo",
-      introExamples: "Sag zum Beispiel",
       introTitle: "Sprich mit dem EspoCRM-Agenten",
       introText:
         "Er steuert das echte EspoCRM: öffnet Bereiche, findet Datensätze, füllt Formulare und antwortet anhand des Bildschirms.",
@@ -212,7 +209,6 @@ export const LANGUAGES: Language[] = [
       micSent: "envoyé, transcription…",
       micHearing: "j'écoute…",
       introBadge: "Démo en direct",
-      introExamples: "Dites, par exemple",
       introTitle: "Parlez à l'agent EspoCRM",
       introText:
         "Il pilote le vrai EspoCRM : ouvre des sections, trouve des enregistrements, remplit des formulaires et répond d'après l'écran.",
@@ -262,7 +258,6 @@ export const LANGUAGES: Language[] = [
       micSent: "enviado, transcribiendo…",
       micHearing: "escuchando…",
       introBadge: "Demo en vivo",
-      introExamples: "Di, por ejemplo",
       introTitle: "Habla con el agente de EspoCRM",
       introText:
         "Controla el EspoCRM real: abre secciones, busca registros, rellena formularios y responde desde la pantalla.",
@@ -312,7 +307,6 @@ export const LANGUAGES: Language[] = [
       micSent: "inviato, trascrivo…",
       micHearing: "ascolto…",
       introBadge: "Demo live",
-      introExamples: "Di', per esempio",
       introTitle: "Parla con l'agente EspoCRM",
       introText:
         "Guida il vero EspoCRM: apre sezioni, trova record, compila moduli e risponde dalla schermata.",
@@ -362,7 +356,6 @@ export const LANGUAGES: Language[] = [
       micSent: "verzonden, transcriberen…",
       micHearing: "luisteren…",
       introBadge: "Live demo",
-      introExamples: "Zeg bijvoorbeeld",
       introTitle: "Praat met de EspoCRM-agent",
       introText:
         "Hij bestuurt het echte EspoCRM: opent secties, vindt records, vult formulieren in en antwoordt vanaf het scherm.",
@@ -412,7 +405,6 @@ export const LANGUAGES: Language[] = [
       micSent: "wysłano, transkrybuję…",
       micHearing: "słucham…",
       introBadge: "Demo na żywo",
-      introExamples: "Powiedz na przykład",
       introTitle: "Porozmawiaj z agentem EspoCRM",
       introText:
         "Steruje prawdziwym EspoCRM: otwiera sekcje, znajduje rekordy, wypełnia formularze i odpowiada na podstawie ekranu.",
@@ -462,7 +454,6 @@ export const LANGUAGES: Language[] = [
       micSent: "отправлено, расшифровываю…",
       micHearing: "слушаю…",
       introBadge: "Демо вживую",
-      introExamples: "Скажите, например",
       introTitle: "Поговорите с агентом EspoCRM",
       introText:
         "Он управляет настоящим EspoCRM: открывает разделы, находит записи, заполняет формы и отвечает по экрану.",
