@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     // Environment setup & latest features
-    "lib": ["ESNext"],
+    // DOM is for functions handed to Playwright's `evaluate`: they are written
+    // here but run in the browser (see src/web/crm/snapshot.ts). It is global
+    // for the whole program, so `document` would typecheck in server code too:
+    // outside an evaluate callback it is always a mistake.
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",

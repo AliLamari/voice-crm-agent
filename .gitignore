@@ -15,3 +15,6 @@ playwright-report/
 
 # Persistent Chromium profile (keeps the demo session)
 .browser-profile*/
+
+# Daily voice-spend ledger (local state, never committed)
+.data/
