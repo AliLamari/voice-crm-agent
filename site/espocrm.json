@@ -1,0 +1,2605 @@
+{
+  "app": {
+    "name": "EspoCRM",
+    "baseUrl": "https://demo.eu.espocrm.com/?l=en_US",
+    "crawledAt": "2026-12-05T15:38:46.293Z"
+  },
+  "sections": {
+    "Home": {
+      "label": "Home",
+      "route": "#",
+      "textHash": "3027279a7167",
+      "what": "This Home dashboard shows a activity stream and a calendar, where a visitor can review recent records, refresh or remove dashlets, and add new ones."
+    },
+    "Account": {
+      "label": "Accounts",
+      "route": "#Account",
+      "list": {
+        "columns": [
+          "Name",
+          "Industry",
+          "Type",
+          "Country"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 14
+      },
+      "create": {
+        "fields": [
+          "name",
+          "website",
+          "emailAddress",
+          "phoneNumber",
+          "billingAddressStreet",
+          "billingAddressCity",
+          "billingAddressState",
+          "billingAddressPostalCode",
+          "billingAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "0f816bf4cc06",
+      "what": "This Accounts screen lists 14 company records with Name, Industry, Type, and Country, where you can refresh the list, create a new account, and open, edit, or remove existing ones."
+    },
+    "Contact": {
+      "label": "Contacts",
+      "route": "#Contact",
+      "list": {
+        "columns": [
+          "Name",
+          "Account",
+          "Email",
+          "Phone"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "firstName",
+          "lastName",
+          "emailAddress",
+          "phoneNumber",
+          "addressStreet",
+          "addressCity",
+          "addressState",
+          "addressPostalCode",
+          "addressCountry",
+          "birthday",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "firstName",
+          "lastName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "8b9b2a98f5ff",
+      "what": "This Contacts screen lists people with their name, account, email, and phone, letting you search, filter, view, edit, or create contacts."
+    },
+    "Lead": {
+      "label": "Leads",
+      "route": "#Lead",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Email",
+          "Phone",
+          "Assigned User"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "firstName",
+          "lastName",
+          "accountName",
+          "emailAddress",
+          "phoneNumber",
+          "title",
+          "website",
+          "addressStreet",
+          "addressCity",
+          "addressState",
+          "addressPostalCode",
+          "addressCountry",
+          "opportunityAmount",
+          "campaignName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "firstName",
+          "lastName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "dd531669c1ea",
+      "what": "This Leads screen lists 20 sales leads with status, contact details, and assignee, letting you create, refresh, view, edit, or remove them."
+    },
+    "Opportunity": {
+      "label": "Opportunities",
+      "route": "#Opportunity",
+      "create": {
+        "fields": [
+          "name",
+          "accountName",
+          "amount",
+          "probability",
+          "closeDate",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name",
+          "amount",
+          "closeDate"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "a8ad0d203a22",
+      "what": "This Opportunities screen lets you create new sales opportunities with name, account, amount, probability, close date, and assigned user, and browse, filter, and edit existing ones."
+    },
+    "Email": {
+      "label": "Emails",
+      "route": "#Email",
+      "textHash": "f31f7b379504",
+      "what": "This Emails screen lets you browse mailbox folders like Inbox, Sent, Drafts, and Trash, filter messages, and compose or import emails."
+    },
+    "Calendar": {
+      "label": "Calendar",
+      "route": "#Calendar",
+      "textHash": "800ca668986c",
+      "what": "This Calendar screen shows scheduled meetings, calls, and tasks by week, month, or day, letting you create new items or switch views."
+    },
+    "Meeting": {
+      "label": "Meetings",
+      "route": "#Meeting",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Parent",
+          "Date Start",
+          "Assigned User"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "name",
+          "parentName",
+          "dateStart",
+          "dateStart-time",
+          "dateEnd",
+          "dateEnd-time",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name",
+          "dateStart",
+          "dateStart-time",
+          "dateEnd",
+          "dateEnd-time",
+          "assignedUserName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "2735ddcd1dd5",
+      "what": "This screen lists scheduled meetings with their status, parent record, start date, and assigned user, letting you filter, create, and mark meetings held."
+    },
+    "Call": {
+      "label": "Calls",
+      "route": "#Call",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Parent",
+          "Date Start",
+          "Assigned User"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "name",
+          "parentName",
+          "dateStart",
+          "dateStart-time",
+          "dateEnd",
+          "dateEnd-time",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name",
+          "dateStart",
+          "dateStart-time",
+          "dateEnd",
+          "dateEnd-time",
+          "assignedUserName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "b73ee29a9e7b",
+      "what": "This is the Calls list, where you can review planned and held calls with their parents, start dates, and assigned users, then create, filter, or edit them."
+    },
+    "Task": {
+      "label": "Tasks",
+      "route": "#Task",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Priority",
+          "Date Due",
+          "Assigned User"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 19
+      },
+      "create": {
+        "fields": [
+          "name",
+          "parentName",
+          "dateStart",
+          "dateStart-time",
+          "dateEnd",
+          "dateEnd-time",
+          "description",
+          "attachments",
+          "assignedUserName"
+        ],
+        "required": [
+          "name",
+          "assignedUserName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "54b04b161510",
+      "what": "This Tasks screen lists your task records with status, priority, due dates and assignees, letting you filter, search, create a new task, or open, edit, complete and remove existing ones."
+    },
+    "Case": {
+      "label": "Cases",
+      "route": "#Case",
+      "list": {
+        "columns": [
+          "Name",
+          "Number",
+          "Status",
+          "Priority",
+          "Account",
+          "Assigned User"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 12
+      },
+      "create": {
+        "fields": [
+          "name",
+          "accountName",
+          "description",
+          "attachments",
+          "assignedUserName",
+          "isInternal"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "7e22d257d340",
+      "what": "This is the Cases list in a CRM, where you can browse support cases by status, priority, account, and assigned user, then create, view, edit, or remove them."
+    },
+    "KnowledgeBaseArticle": {
+      "label": "Knowledge Base",
+      "route": "#KnowledgeBaseArticle",
+      "textHash": "ec5cdd9790b4",
+      "what": "This Knowledge Base screen lists articles, letting you filter them by status, owner, and dates, create new articles, manage categories, or export and mass-update selected entries."
+    },
+    "Document": {
+      "label": "Documents",
+      "route": "#Document",
+      "list": {
+        "columns": [
+          "Name",
+          "File",
+          "Status",
+          "Created At"
+        ],
+        "actions": [
+          "fullRefresh",
+          "quickCreate"
+        ],
+        "rows": 1
+      },
+      "textHash": "12d395cb35f5",
+      "what": "This Documents screen lists files with Name, Status, and Created At, letting you filter, search, refresh, create, export, and view or edit each document."
+    },
+    "Product": {
+      "label": "Products",
+      "route": "#Product",
+      "textHash": "6bbee4abc6d9",
+      "what": "This Products screen lets you browse, filter, and manage product records, create new products, and organize them by category, brand, and inventory settings."
+    },
+    "Quote": {
+      "label": "Quotes",
+      "route": "#Quote",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Account",
+          "Date Quoted",
+          "Net Total"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "opportunityName",
+          "dateQuoted",
+          "expirationDate",
+          "billingAddressStreet",
+          "billingAddressCity",
+          "billingAddressState",
+          "billingAddressPostalCode",
+          "billingAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "billingContactName",
+          "shippingContactName",
+          "taxName",
+          "shippingProviderName",
+          "priceBookName",
+          "isTaxInclusive",
+          "paymentTermsProfileName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "56a411d4be89",
+      "what": "The Quotes screen lists existing quotes with status, account, and totals, letting you filter, refresh, create a new quote, or open, edit, or remove one."
+    },
+    "SalesOrder": {
+      "label": "Sales Orders",
+      "route": "#SalesOrder",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Account",
+          "Date Ordered",
+          "Net Total"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "quoteName",
+          "opportunityName",
+          "dateOrdered",
+          "billingAddressStreet",
+          "billingAddressCity",
+          "billingAddressState",
+          "billingAddressPostalCode",
+          "billingAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "billingContactName",
+          "shippingContactName",
+          "taxName",
+          "shippingProviderName",
+          "priceBookName",
+          "isTaxInclusive",
+          "paymentTermsProfileName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "087f5d7901b2",
+      "what": "This Sales Orders screen lists existing orders by name, status, account, and total, letting you refresh the list, create a new order, or filter and open records."
+    },
+    "Invoice": {
+      "label": "Invoices",
+      "route": "#Invoice",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Account",
+          "Date Invoiced",
+          "Grand Total"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "salesOrderName",
+          "quoteName",
+          "dateInvoiced",
+          "opportunityName",
+          "paymentTermsProfileName",
+          "dateDue",
+          "billingAddressStreet",
+          "billingAddressCity",
+          "billingAddressState",
+          "billingAddressPostalCode",
+          "billingAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "billingContactName",
+          "shippingContactName",
+          "taxName",
+          "shippingProviderName",
+          "priceBookName",
+          "isTaxInclusive",
+          "roundingProfileName",
+          "note",
+          "buyerReference",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [
+          "dateInvoiced",
+          "dateDue"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "9683a23d9677",
+      "what": "This Invoices screen lists issued and open customer invoices with status, account, dates and grand totals, and lets you create a new invoice or refresh the list."
+    },
+    "DeliveryOrder": {
+      "label": "Delivery Orders",
+      "route": "#DeliveryOrder",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Account",
+          "Sales Order",
+          "Date Ordered"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "salesOrderName",
+          "dateOrdered",
+          "shippingDate",
+          "deliveryDate",
+          "warehouseName",
+          "shippingContactName",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [
+          "warehouseName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "8e181b96fd31",
+      "what": "This screen lists delivery orders with Name, Status, Account, Sales Order, and Date Ordered, letting you refresh, filter, create new orders, or open existing ones."
+    },
+    "ReturnOrder": {
+      "label": "Return Orders",
+      "route": "#ReturnOrder",
+      "create": {
+        "fields": [
+          "accountName",
+          "salesOrderName",
+          "dateOrdered",
+          "deliveryDate",
+          "billingAddressStreet",
+          "billingAddressCity",
+          "billingAddressState",
+          "billingAddressPostalCode",
+          "billingAddressCountry",
+          "warehouseName",
+          "fromAddressStreet",
+          "fromAddressCity",
+          "fromAddressState",
+          "fromAddressPostalCode",
+          "fromAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "billingContactName",
+          "shippingContactName",
+          "taxName",
+          "shippingProviderName",
+          "isTaxInclusive",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "080fe7e8a3b6",
+      "what": "This screen lists return orders with filters, bulk actions, and a Create Return Order button, letting you review, filter, and create returns."
+    },
+    "CreditNote": {
+      "label": "Credit Notes",
+      "route": "#CreditNote",
+      "create": {
+        "fields": [
+          "accountName",
+          "invoiceName",
+          "dateIssued",
+          "dateDue",
+          "billingContactName",
+          "buyerReference",
+          "taxName",
+          "roundingProfileName",
+          "isTaxInclusive",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "0fabf732a447",
+      "what": "This Credit Notes screen lets you create a new credit note with account, invoice, dates, tax, and buyer details, or browse and filter existing credit notes."
+    },
+    "Supplier": {
+      "label": "Suppliers",
+      "route": "#Supplier",
+      "list": {
+        "columns": [
+          "Name",
+          "Account",
+          "Status"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "name",
+          "accountName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name",
+          "accountName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "bbd9eb0d322d",
+      "what": "This Suppliers screen lists supplier records with name, account, and status, letting you filter, refresh, export, edit, or create a new supplier."
+    },
+    "PurchaseOrder": {
+      "label": "Purchase Orders",
+      "route": "#PurchaseOrder",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Supplier",
+          "Date Ordered",
+          "Grand Total"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 5
+      },
+      "create": {
+        "fields": [
+          "supplierName",
+          "dateOrdered",
+          "deliveryDate",
+          "warehouseName",
+          "supplierAddressStreet",
+          "supplierAddressCity",
+          "supplierAddressState",
+          "supplierAddressPostalCode",
+          "supplierAddressCountry",
+          "shippingAddressStreet",
+          "shippingAddressCity",
+          "shippingAddressState",
+          "shippingAddressPostalCode",
+          "shippingAddressCountry",
+          "billingContactName",
+          "shippingContactName",
+          "taxName",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "cf25c5c84d64",
+      "what": "This is the Purchase Orders list, where you can browse existing orders by name, status, supplier, and total, then refresh the list or create a new purchase order."
+    },
+    "ReceiptOrder": {
+      "label": "Receipt Orders",
+      "route": "#ReceiptOrder",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Supplier",
+          "Purchase Order",
+          "Date Ordered"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 4
+      },
+      "create": {
+        "fields": [
+          "supplierName",
+          "purchaseOrderName",
+          "returnOrderName",
+          "dateOrdered",
+          "dateReceived",
+          "warehouseName",
+          "shippingContactName",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [
+          "warehouseName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "5e1c3ef1b2a9",
+      "what": "This Receipt Orders screen lists four completed orders from AFP Supply, letting you view, edit, or remove them, filter by status, and create new receipt orders."
+    },
+    "SupplierBill": {
+      "label": "Bills",
+      "route": "#SupplierBill",
+      "create": {
+        "fields": [
+          "supplierName",
+          "purchaseOrderName",
+          "dateInvoiced",
+          "dateDue",
+          "reference",
+          "document",
+          "supplierAddressStreet",
+          "supplierAddressCity",
+          "supplierAddressState",
+          "supplierAddressPostalCode",
+          "supplierAddressCountry",
+          "billingContactName",
+          "taxName",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "ebb5589efb55",
+      "what": "This Bills screen lets you create a supplier bill with supplier, invoice dates, reference, document, address, shipping and tax details, or review and filter existing bills in a list."
+    },
+    "SupplierCredit": {
+      "label": "Bill Credits",
+      "route": "#SupplierCredit",
+      "create": {
+        "fields": [
+          "supplierName",
+          "supplierBillName",
+          "dateIssued",
+          "dateDue",
+          "reference",
+          "document",
+          "supplierAddressStreet",
+          "supplierAddressCity",
+          "supplierAddressState",
+          "supplierAddressPostalCode",
+          "supplierAddressCountry",
+          "billingContactName",
+          "taxName",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "af97ec87ce09",
+      "what": "This is the Bill Credits screen, where a user creates supplier bill credits or browses existing ones, filtering by status and exporting, locking, or mass-updating the list."
+    },
+    "PaymentEntry": {
+      "label": "Payments",
+      "route": "#PaymentEntry",
+      "list": {
+        "columns": [
+          "Number",
+          "Type",
+          "Status",
+          "Account",
+          "Date Paid",
+          "Amount"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "requestName",
+          "methodName",
+          "amount",
+          "datePaid",
+          "description"
+        ],
+        "required": [
+          "methodName",
+          "amount"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "f2834d1875ea",
+      "what": "This Payments screen lists payment entries, like inbound payment PT-00001, and lets you filter them or create a new payment."
+    },
+    "PaymentRequest": {
+      "label": "Payment Requests",
+      "route": "#PaymentRequest",
+      "list": {
+        "columns": [
+          "Number",
+          "Status",
+          "Account",
+          "Method",
+          "Amount"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "accountName",
+          "expirationDate",
+          "methodName",
+          "amount",
+          "description"
+        ],
+        "required": [
+          "methodName",
+          "amount"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "d7b5484a0abe",
+      "what": "This Payment Requests screen lists requests by number, status, account, method and amount, where you can filter, export, and create new payment requests."
+    },
+    "Subscription": {
+      "label": "Subscription",
+      "route": "#Subscription",
+      "create": {
+        "fields": [
+          "accountName",
+          "billingPlanName",
+          "endDate",
+          "taxName",
+          "paymentMethodName",
+          "priceBookName",
+          "isTaxInclusive",
+          "billingContactName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "billingPlanName",
+          "taxName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "390059c0adaa",
+      "what": "This Subscription create screen lets you enter account, billing plan, end date, tax, payment method, price book, billing contact, description, and assigned user to set up a new subscription."
+    },
+    "TransferOrder": {
+      "label": "Transfer Orders",
+      "route": "#TransferOrder",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "From Warehouse",
+          "To Warehouse",
+          "Date Ordered"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 4
+      },
+      "create": {
+        "fields": [
+          "dateOrdered",
+          "shippingDate",
+          "deliveryDate",
+          "fromWarehouseName",
+          "toWarehouseName",
+          "fromAddressStreet",
+          "fromAddressCity",
+          "fromAddressState",
+          "fromAddressPostalCode",
+          "fromAddressCountry",
+          "toAddressStreet",
+          "toAddressCity",
+          "toAddressState",
+          "toAddressPostalCode",
+          "toAddressCountry",
+          "shippingProviderName",
+          "description",
+          "shippingCost",
+          "assignedUserName"
+        ],
+        "required": [
+          "fromWarehouseName",
+          "toWarehouseName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "d95b893f532e",
+      "what": "This Transfer Orders screen lists stock movements between warehouses, letting you filter by status, view, edit, or remove orders, and create a new transfer order."
+    },
+    "InventoryAdjustment": {
+      "label": "Inventory Adjustments",
+      "route": "#InventoryAdjustment",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Reason",
+          "Warehouse",
+          "Date"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "date",
+          "warehouseName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "date",
+          "warehouseName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "f1c822d13fe8",
+      "what": "This screen lists inventory adjustments with their status, reason, warehouse, and date, letting you filter, create a new adjustment, view, edit, or remove existing ones."
+    },
+    "Warehouse": {
+      "label": "Warehouses",
+      "route": "#Warehouse",
+      "list": {
+        "columns": [
+          "Name",
+          "City",
+          "Status",
+          "Stock"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 3
+      },
+      "create": {
+        "fields": [
+          "name",
+          "addressStreet",
+          "addressCity",
+          "addressState",
+          "addressPostalCode",
+          "addressCountry",
+          "isAvailableForStock",
+          "description"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "f57f38b0239d",
+      "what": "This Warehouses screen lists your three warehouses with name, city, status and stock, and lets you create a new warehouse, filter, export, or edit existing ones."
+    },
+    "InventoryNumber": {
+      "label": "Inventory Numbers",
+      "route": "#InventoryNumber",
+      "list": {
+        "columns": [
+          "Name",
+          "Product",
+          "Type",
+          "On Hand"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "name",
+          "productName",
+          "incomingDate",
+          "expirationDate",
+          "productionDate"
+        ],
+        "required": [
+          "name",
+          "productName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "56eb71ac019d",
+      "what": "This screen lists inventory numbers with their products, types, and on-hand quantities, where a visitor can filter, create, edit, view, or remove entries."
+    },
+    "InventoryTransaction": {
+      "label": "Inventory Transactions",
+      "route": "#InventoryTransaction",
+      "list": {
+        "columns": [
+          "Number",
+          "Product",
+          "Quantity",
+          "Parent",
+          "Type",
+          "Warehouse",
+          "Created At"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "productName",
+          "quantity",
+          "warehouseName",
+          "inventoryNumberName"
+        ],
+        "required": [
+          "productName",
+          "quantity"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "fa8f56a5e28a",
+      "what": "This screen lists inventory transactions with product, quantity, type, and warehouse, letting you filter, export, view, edit, or create new transactions."
+    },
+    "Campaign": {
+      "label": "Campaigns",
+      "route": "#Campaign",
+      "list": {
+        "columns": [
+          "Name",
+          "Type",
+          "Status",
+          "Start Date"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "name",
+          "startDate",
+          "budget",
+          "endDate",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "832ceadcec00",
+      "what": "This Campaigns screen lists marketing campaigns by name, type, status, and start date, and lets you create a new campaign or refresh the list."
+    },
+    "TargetList": {
+      "label": "Target Lists",
+      "route": "#TargetList",
+      "list": {
+        "columns": [
+          "Name",
+          "Entry Count",
+          "Created At"
+        ],
+        "actions": [
+          "fullRefresh",
+          "quickCreate"
+        ],
+        "rows": 2
+      },
+      "textHash": "e93f3b70da9f",
+      "what": "This screen lists your Target Lists, showing each list's name, entry count, and creation date, where you can view, edit, remove, filter, or create new lists."
+    },
+    "Report": {
+      "label": "Reports",
+      "route": "#Report",
+      "list": {
+        "columns": [
+          "Name",
+          "Entity Type",
+          "Type"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create",
+          "createJointGridReport",
+          "createInternalReport"
+        ],
+        "rows": 9
+      },
+      "textHash": "71f44b9e7ed1",
+      "what": "This Reports screen lists saved reports with their name, entity type, and type, letting you create, refresh, filter, or open one."
+    },
+    "Project": {
+      "label": "Projects",
+      "route": "#Project",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Date Start",
+          "Date End"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 3
+      },
+      "create": {
+        "fields": [
+          "name",
+          "boardName",
+          "dateStart",
+          "dateEnd",
+          "categoryName",
+          "accountName",
+          "description"
+        ],
+        "required": [
+          "name",
+          "boardName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "6aa462a9b3da",
+      "what": "This Projects screen lists existing projects with their status and dates, and lets a visitor create, filter, refresh, or open a project."
+    },
+    "ProjectTask": {
+      "label": "Project Tasks",
+      "route": "#ProjectTask",
+      "list": {
+        "columns": [
+          "Name",
+          "Project",
+          "Stage",
+          "Timeline",
+          "Priority"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 20
+      },
+      "create": {
+        "fields": [
+          "name",
+          "projectName",
+          "dateStart",
+          "dateEnd",
+          "description",
+          "attachments",
+          "assignedUserName",
+          "ownerName"
+        ],
+        "required": [
+          "name",
+          "projectName",
+          "ownerName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "7169790ec73d",
+      "what": "This is the Project Tasks list, where you can browse, filter, and create tasks with their project, stage, timeline, and priority, then view, edit, remove, or complete them."
+    },
+    "User": {
+      "label": "Users",
+      "route": "#User",
+      "list": {
+        "columns": [
+          "Name",
+          "User Name",
+          "Title",
+          "Email",
+          "Is Active"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "userName",
+          "firstName",
+          "lastName",
+          "title",
+          "emailAddress",
+          "phoneNumber",
+          "isActive",
+          "defaultTeamName",
+          "workingTimeCalendarName",
+          "layoutSetName",
+          "avatar",
+          "color"
+        ],
+        "required": [
+          "userName",
+          "firstName",
+          "lastName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "8934ffc18fce",
+      "what": "This Users screen lists the app's user accounts with name, user name, title, email, and active status, letting you filter, refresh, export, and create new users."
+    },
+    "Team": {
+      "label": "Teams",
+      "route": "#Team",
+      "list": {
+        "columns": [
+          "Name"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "name",
+          "positionList",
+          "layoutSetName",
+          "workingTimeCalendarName",
+          "description"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "1bdcaafa2c8f",
+      "what": "This Teams screen lists existing teams by name, letting you refresh the list, create a new team, or view, edit, or remove each one."
+    },
+    "Stream": {
+      "label": "Stream",
+      "route": "#Stream",
+      "textHash": "d5929b681462",
+      "what": "This Stream screen shows a chronological feed of recent activity by users like Jack Adams, where you can create a post, filter by All Posts or Updates, and remove entries."
+    },
+    "GlobalStream": {
+      "label": "Global Stream",
+      "route": "#GlobalStream",
+      "textHash": "9b018de47ab5",
+      "what": "The Global Stream is an activity feed showing recent record changes across the system, where a visitor can filter entries, save filters, and remove individual items."
+    },
+    "WorkingTimeCalendar": {
+      "label": "Working Time Calendars",
+      "route": "#WorkingTimeCalendar",
+      "list": {
+        "columns": [
+          "Name",
+          "Time Zone",
+          "Is Default"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create",
+          "ranges"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "name",
+          "start",
+          "end",
+          "weekday1",
+          "weekday2",
+          "weekday3",
+          "weekday4",
+          "weekday5",
+          "weekday6",
+          "weekday0",
+          "description"
+        ],
+        "required": [
+          "name",
+          "start",
+          "end"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "59e380fc2d4b",
+      "what": "This screen lists working time calendars with their name, time zone, and default flag, letting you create, view, edit, remove, or export them."
+    },
+    "Workflow": {
+      "label": "Workflows",
+      "route": "#Workflow",
+      "create": {
+        "fields": [
+          "name",
+          "isActive",
+          "categoryName",
+          "processOrder",
+          "portalOnly",
+          "description"
+        ],
+        "required": [
+          "name",
+          "processOrder"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "4fad4dd624e5",
+      "what": "This Workflows screen lets you create a new workflow by filling in its name, category, process order, description, and active or portal-only flags, or open the Rule Workflows and Log views."
+    },
+    "BpmnFlowchart": {
+      "label": "Flowcharts",
+      "route": "#BpmnFlowchart",
+      "create": {
+        "fields": [
+          "name",
+          "isActive",
+          "categoryName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "f54c15cd603a",
+      "what": "This Flowcharts screen lets you create a new flowchart with name, description, category, assigned user, and active status, or filter and browse existing flowcharts."
+    },
+    "BpmnProcess": {
+      "label": "Processes",
+      "route": "#BpmnProcess",
+      "create": {
+        "fields": [
+          "flowchartName",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "flowchartName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "1a93cffb603a",
+      "what": "This is the Processes screen, where a visitor can start a new process by filling in a flowchart name, description, and assigned user, or filter and review existing processes and user tasks."
+    },
+    "Admin": {
+      "label": "Administration",
+      "route": "#Admin",
+      "links": [
+        "Settings",
+        "User Interface",
+        "Authentication",
+        "Scheduled Jobs",
+        "Currency",
+        "Notifications",
+        "Integrations",
+        "Extensions",
+        "System Requirements",
+        "Job Settings",
+        "Upgrade",
+        "Users",
+        "Teams",
+        "Roles",
+        "Auth Log",
+        "Auth Tokens",
+        "Action History",
+        "API Users",
+        "Entity Manager",
+        "Layout Manager",
+        "Label Manager",
+        "Template Manager",
+        "Outbound Emails",
+        "Inbound Emails",
+        "Group Email Accounts",
+        "Personal Email Accounts",
+        "Email Filters",
+        "Group Email Folders",
+        "Email Templates",
+        "SMS",
+        "Portals",
+        "Portal Users",
+        "Portal Roles",
+        "Working Time Calendars",
+        "Layout Sets",
+        "Dashboard Templates",
+        "Lead Capture",
+        "PDF Templates",
+        "Webhooks",
+        "Address Countries",
+        "Authentication Providers",
+        "OAuth Clients",
+        "Import",
+        "Attachments",
+        "Jobs",
+        "Email Addresses",
+        "Phone Numbers",
+        "App Secrets",
+        "OAuth Providers",
+        "Pipelines",
+        "App Log",
+        "Formula Sandbox",
+        "Settings",
+        "Subscription Intervals"
+      ],
+      "textHash": "19cc22e7e26c",
+      "what": "The Administration hub gathers system, user, customization, and email settings, letting you open each configuration area from links."
+    },
+    "Preferences": {
+      "label": "Preferences",
+      "route": "#Preferences",
+      "textHash": "7028bbd4c26a",
+      "what": "This is the Preferences screen for Jack Adams, where a user can set locale, notifications, email, calendar, theme, and dashboard layout options, then save, cancel, or reset to defaults."
+    },
+    "About": {
+      "label": "About",
+      "route": "#About",
+      "textHash": "3c90322b0e6c",
+      "what": "This About screen shows EspoCRM version 10.1.5, its copyright, the GNU Affero license terms, and the author credits, with no actions beyond reading or following the website link."
+    },
+    "Admin/settings": {
+      "label": "Settings",
+      "route": "#Admin/settings",
+      "textHash": "1d2b47c6492a",
+      "what": "This Administration Settings screen lets you configure system-wide options such as locale, access URL, search, phone, calendar, and attachment behavior, then save or cancel changes."
+    },
+    "Admin/userInterface": {
+      "label": "User Interface",
+      "route": "#Admin/userInterface",
+      "textHash": "c720bd018e9e",
+      "what": "This admin screen configures the app's look and navigation, letting an administrator set the company logo, theme, tab list, records per page, and quick-create entries."
+    },
+    "Admin/authentication": {
+      "label": "Authentication",
+      "route": "#Admin/authentication",
+      "textHash": "f4279eee2de5",
+      "what": "This admin screen configures how users log in, letting you set authentication method, token lifetimes, 2-factor settings, IP restrictions, password rules, recovery options, and LDAP connection details."
+    },
+    "ScheduledJob": {
+      "label": "Scheduled Jobs",
+      "route": "#ScheduledJob",
+      "list": {
+        "columns": [
+          "Name",
+          "Job",
+          "Status",
+          "Scheduling"
+        ],
+        "actions": [
+          "create",
+          "5476026"
+        ],
+        "rows": 15
+      },
+      "create": {
+        "fields": [
+          "name",
+          "scheduling"
+        ],
+        "required": [
+          "name",
+          "scheduling"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "134b6fcd5755",
+      "what": "This Scheduled Jobs admin screen lists 15 recurring background tasks with their status and cron schedules, where you can create, view, edit, remove, or mass update them."
+    },
+    "Admin/currency": {
+      "label": "Currency",
+      "route": "#Admin/currency",
+      "textHash": "b7eb5318d9ac",
+      "what": "This Currency admin screen lets you set the default and base currency, choose the currency format and decimal places, and pick the currencies in the list, then Save or Cancel."
+    },
+    "Admin/notifications": {
+      "label": "Notifications",
+      "route": "#Admin/notifications",
+      "textHash": "bbb032d29bdd",
+      "what": "This Administration Notifications screen lets you choose which entities trigger in-app and email notifications, set email delay and scopes, and save or cancel changes."
+    },
+    "Admin/integrations": {
+      "label": "Integrations",
+      "route": "#Admin/integrations",
+      "textHash": "c88a602c3c4f",
+      "what": "This Integrations admin screen lets you pick Google Maps or Google reCAPTCHA from a menu to configure those integrations."
+    },
+    "Admin/extensions": {
+      "label": "Extensions",
+      "route": "#Admin/extensions",
+      "list": {
+        "columns": [
+          "Name",
+          "Version",
+          "Description",
+          "Installed"
+        ],
+        "actions": [],
+        "rows": 6
+      },
+      "textHash": "c2fa5ac04e36",
+      "what": "This Administration Extensions screen lists installed extension packages with their versions and descriptions, and lets you upload a package or uninstall an existing one."
+    },
+    "Admin/systemRequirements": {
+      "label": "System Requirements",
+      "route": "#Admin/systemRequirements",
+      "textHash": "193cd1a2317a",
+      "what": "This is the System Requirements admin page, but it's locked: a visitor without access sees only \"You don't have access to this area."
+    },
+    "Admin/jobsSettings": {
+      "label": "Job Settings",
+      "route": "#Admin/jobsSettings",
+      "textHash": "8096c2ea55d5",
+      "what": "This Job Settings screen lets you edit job concurrency, pool, daemon interval, timeout, and UTC time zone values, then Save or Cancel."
+    },
+    "Admin/upgrade": {
+      "label": "Upgrade",
+      "route": "#Admin/upgrade",
+      "textHash": "c2f0304d752e",
+      "what": "This Upgrade screen in the EspoCRM admin area shows the current version 10.1.5, lets you select and upload an upgrade package, and links to the documentation and upgrade instructions."
+    },
+    "Admin/users": {
+      "label": "Users",
+      "route": "#Admin/users",
+      "list": {
+        "columns": [
+          "Name",
+          "User Name",
+          "Title",
+          "Email",
+          "Is Active"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "userName",
+          "firstName",
+          "lastName",
+          "title",
+          "emailAddress",
+          "phoneNumber",
+          "isActive",
+          "defaultTeamName",
+          "workingTimeCalendarName",
+          "layoutSetName",
+          "avatar",
+          "color"
+        ],
+        "required": [
+          "userName",
+          "firstName",
+          "lastName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "0aaee22c796d",
+      "what": "This Users admin screen lists existing user accounts with name, title, email and active status, where you can filter, refresh, create a new user, or view and edit each one."
+    },
+    "Admin/teams": {
+      "label": "Teams",
+      "route": "#Admin/teams",
+      "list": {
+        "columns": [
+          "Name"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "name",
+          "positionList",
+          "layoutSetName",
+          "workingTimeCalendarName",
+          "description"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "9241745b0b4f",
+      "what": "This Teams screen lists existing teams by name, where you can refresh the list, create a new team, or view, edit, or remove one."
+    },
+    "Admin/roles": {
+      "label": "Roles",
+      "route": "#Admin/roles",
+      "list": {
+        "columns": [
+          "Name"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "name"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "9801e0fc13a3",
+      "what": "This Roles screen lists existing roles by name, letting you refresh the list, create a new role by entering a name, or view, edit, or remove a role."
+    },
+    "Admin/authLog": {
+      "label": "Auth Log",
+      "route": "#Admin/authLog",
+      "list": {
+        "columns": [
+          "Username",
+          "IP Address",
+          "Denial Reason",
+          "User",
+          "Requested At"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "708baafb77dd",
+      "what": "This Auth Log screen lists login attempts with username, IP address, denial reason, and request time, letting you filter by accepted or denied status, refresh, and remove entries."
+    },
+    "Admin/authTokens": {
+      "label": "Auth Tokens",
+      "route": "#Admin/authTokens",
+      "list": {
+        "columns": [
+          "User",
+          "Is Active",
+          "IP Address",
+          "Login Date",
+          "Last Access Date"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "82c0f1f946e7",
+      "what": "This Auth Tokens admin screen lists user login sessions, letting you filter by active status, view, deactivate, or remove tokens."
+    },
+    "Admin/actionHistory": {
+      "label": "Action History",
+      "route": "#Admin/actionHistory",
+      "list": {
+        "columns": [
+          "User",
+          "Action",
+          "Target Type",
+          "Target",
+          "IP Address",
+          "Date"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "4a20804d473a",
+      "what": "This admin screen lists recorded user actions such as creates, reads, updates and deletes on contacts, cases and meetings, filterable by user, action, target, IP address and date."
+    },
+    "Admin/apiUsers": {
+      "label": "API Users",
+      "route": "#Admin/apiUsers",
+      "create": {
+        "fields": [
+          "userName",
+          "isActive",
+          "defaultTeamName",
+          "avatar",
+          "color"
+        ],
+        "required": [
+          "userName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "536893632010",
+      "what": "This Admin screen lets you create a new API user by filling in its name, active status, default team, avatar, and color, or browse the OpenAPI spec."
+    },
+    "Admin/entityManager": {
+      "label": "Entity Manager",
+      "route": "#Admin/entityManager",
+      "textHash": "11c8d9c3885c",
+      "what": "The Entity Manager lists entity types with their labels, types, and modules, letting an admin create new entities or export the list."
+    },
+    "Admin/layouts": {
+      "label": "Layout Manager",
+      "route": "#Admin/layouts",
+      "textHash": "a066aa96932e",
+      "what": "This Layout Manager screen lets an administrator configure how each entity's list, detail, search, mass update, and side panel layouts appear, by selecting an entity such as Accounts or Bills."
+    },
+    "Admin/labelManager": {
+      "label": "Label Manager",
+      "route": "#Admin/labelManager",
+      "textHash": "6e752283fe17",
+      "what": "The Label Manager screen lets an admin pick a language, such as English (US), and view or edit UI labels for entities like Account, Lead, and Invoice."
+    },
+    "Admin/templateManager": {
+      "label": "Template Manager",
+      "route": "#Admin/templateManager",
+      "textHash": "d6a10312b93a",
+      "what": "This Template Manager screen lets you browse and select email and notification templates, such as assignment, invitation, reminder, and sales PDF emails, grouped under Administration."
+    },
+    "Admin/outboundEmails": {
+      "label": "Outbound Emails",
+      "route": "#Admin/outboundEmails",
+      "textHash": "3973c552054b",
+      "what": "This Outbound Emails admin screen lets you configure system sender details, email lookup and select scopes, mass email rate limits, open tracking, and scheduled send batch sizes, then save or cancel."
+    },
+    "Admin/inboundEmails": {
+      "label": "Inbound Emails",
+      "route": "#Admin/inboundEmails",
+      "textHash": "380d332c7e0e",
+      "what": "This Administration screen configures inbound email settings, such as maximum email portion size and maximum personal email accounts per user, which you can save or cancel."
+    },
+    "Admin/groupEmailAccounts": {
+      "label": "Group Email Accounts",
+      "route": "#Admin/groupEmailAccounts",
+      "create": {
+        "fields": [
+          "emailAddress",
+          "name",
+          "replyToAddress",
+          "groupEmailFolderName",
+          "addAllTeamUsers",
+          "excludeFromReply"
+        ],
+        "required": [
+          "emailAddress",
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "7bde32df1653",
+      "what": "This screen manages group email accounts, where a visitor can create one from fields like email address, name, reply-to address, and folder name, or remove and mass update existing entries."
+    },
+    "Admin/personalEmailAccounts": {
+      "label": "Personal Email Accounts",
+      "route": "#Admin/personalEmailAccounts",
+      "create": {
+        "fields": [
+          "emailAddress",
+          "name",
+          "assignedUserName"
+        ],
+        "required": [
+          "emailAddress",
+          "name",
+          "assignedUserName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "c565322d7faf",
+      "what": "This Personal Email Accounts admin screen lets you create a new email account by entering its address, name, and assigned user, and filter the list of existing accounts."
+    },
+    "Admin/emailFilters": {
+      "label": "Email Filters",
+      "route": "#Admin/emailFilters",
+      "create": {
+        "fields": [
+          "name",
+          "isGlobal",
+          "parentName",
+          "from",
+          "to",
+          "subject",
+          "bodyContains",
+          "bodyContainsAll",
+          "markAsRead",
+          "skipNotification"
+        ],
+        "required": [
+          "name",
+          "parentName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "868cf480f0d5",
+      "what": "This Email Filters admin screen lets you create a filter with fields like name, sender, subject, and body conditions, then save it or view existing filters."
+    },
+    "Admin/groupEmailFolders": {
+      "label": "Group Email Folders",
+      "route": "#Admin/groupEmailFolders",
+      "list": {
+        "columns": [
+          "Name",
+          "Teams"
+        ],
+        "actions": [
+          "fullRefresh",
+          "quickCreate"
+        ],
+        "rows": 1
+      },
+      "textHash": "314ab7c879d6",
+      "what": "This Administration screen lists group email folders with their Name and Teams, where you can create, refresh, export, edit, remove, or reorder folders."
+    },
+    "Admin/emailTemplates": {
+      "label": "Email Templates",
+      "route": "#Admin/emailTemplates",
+      "list": {
+        "columns": [
+          "Name",
+          "Assigned User",
+          "Status"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 3
+      },
+      "create": {
+        "fields": [
+          "name",
+          "categoryName",
+          "oneOff",
+          "subject",
+          "attachments",
+          "isHtml",
+          "description",
+          "assignedUserName"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "96780890e131",
+      "what": "This Email Templates admin screen lists existing templates by name, assigned user, and status, letting you create, view, edit, or remove them."
+    },
+    "Admin/sms": {
+      "label": "SMS",
+      "route": "#Admin/sms",
+      "textHash": "8fe112e683a1",
+      "what": "This admin screen lets you configure the SMS provider and sending number, then save or cancel the changes."
+    },
+    "Admin/portals": {
+      "label": "Portals",
+      "route": "#Admin/portals",
+      "create": {
+        "fields": [
+          "name",
+          "isActive",
+          "isDefault",
+          "customId",
+          "customUrl",
+          "description"
+        ],
+        "required": [],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "0b8fe78a497d",
+      "what": "The Portals admin screen lets you create a new portal by filling in its name, active and default flags, custom ID and URL, and description."
+    },
+    "Admin/portalUsers": {
+      "label": "Portal Users",
+      "route": "#Admin/portalUsers",
+      "textHash": "a79d8203cb5b",
+      "what": "This Portal Users admin screen lists portal user accounts, with filters, a Create Portal User button, and bulk actions like Mass Update and Export, though it currently shows no data."
+    },
+    "Admin/portalRoles": {
+      "label": "Portal Roles",
+      "route": "#Admin/portalRoles",
+      "list": {
+        "columns": [
+          "Name"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 1
+      },
+      "create": {
+        "fields": [
+          "name"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "71be71c68c54",
+      "what": "This Portal Roles screen lists existing portal roles by name, where you can create a new portal role, refresh the list, or view, edit, or remove an entry."
+    },
+    "Admin/workingTimeCalendar": {
+      "label": "Working Time Calendars",
+      "route": "#Admin/workingTimeCalendar",
+      "list": {
+        "columns": [
+          "Name",
+          "Time Zone",
+          "Is Default"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create",
+          "ranges"
+        ],
+        "rows": 2
+      },
+      "create": {
+        "fields": [
+          "name",
+          "start",
+          "end",
+          "weekday1",
+          "weekday2",
+          "weekday3",
+          "weekday4",
+          "weekday5",
+          "weekday6",
+          "weekday0",
+          "description"
+        ],
+        "required": [
+          "name",
+          "start",
+          "end"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "cc5d3a87063a",
+      "what": "This admin screen lists working time calendars with name, time zone, and default flag, letting you create, edit, view, or remove them and manage exceptions."
+    },
+    "Admin/layoutSets": {
+      "label": "Layout Sets",
+      "route": "#Admin/layoutSets",
+      "create": {
+        "fields": [
+          "name"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "058386f52b9a",
+      "what": "The Layout Sets screen lets you create a new layout set by entering a name, and it also offers Remove and Export actions for existing sets."
+    },
+    "Admin/dashboardTemplates": {
+      "label": "Dashboard Templates",
+      "route": "#Admin/dashboardTemplates",
+      "create": {
+        "fields": [
+          "name"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "eef3886bbcd9",
+      "what": "This Dashboard Templates admin screen lets you create a template by entering a name, and shows a list with Remove and Export actions."
+    },
+    "Admin/leadCapture": {
+      "label": "Lead Capture",
+      "route": "#Admin/leadCapture",
+      "create": {
+        "fields": [
+          "name",
+          "isActive",
+          "subscribeToTargetList",
+          "campaignName",
+          "subscribeContactToTargetList",
+          "targetListName",
+          "targetTeamName",
+          "duplicateCheck",
+          "formEnabled",
+          "optInConfirmation",
+          "description"
+        ],
+        "required": [
+          "targetListName"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "6eb49ea0ee15",
+      "what": "This Lead Capture admin screen lets you create a lead capture entry point by filling in fields like name, campaign, target list, team, and opt-in settings."
+    },
+    "Admin/pdfTemplates": {
+      "label": "PDF Templates",
+      "route": "#Admin/pdfTemplates",
+      "list": {
+        "columns": [
+          "Name",
+          "Entity Type",
+          "Status"
+        ],
+        "actions": [
+          "fullRefresh",
+          "create"
+        ],
+        "rows": 9
+      },
+      "create": {
+        "fields": [
+          "name",
+          "topMargin",
+          "leftMargin",
+          "rightMargin",
+          "bottomMargin",
+          "title",
+          "filename",
+          "printHeader",
+          "printFooter",
+          "style",
+          "description"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "aeefd96ec76c",
+      "what": "This admin screen lists PDF templates by name, entity type, and status, letting you create, view, edit, or remove them."
+    },
+    "Admin/webhooks": {
+      "label": "Webhooks",
+      "route": "#Admin/webhooks",
+      "create": {
+        "fields": [
+          "event",
+          "isActive",
+          "url",
+          "userName",
+          "description"
+        ],
+        "required": [
+          "event",
+          "url"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "394d4dadb6d6",
+      "what": "This Webhooks admin screen lets you create a new webhook with an event, URL, user name, description, and active flag, and filter the webhook queue items."
+    },
+    "Admin/addressCountries": {
+      "label": "Address Countries",
+      "route": "#Admin/addressCountries",
+      "create": {
+        "fields": [
+          "name",
+          "code",
+          "isPreferred"
+        ],
+        "required": [
+          "name",
+          "code"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "bd3ef2084560",
+      "what": "This Address Countries admin screen lets you create a country with name, code, and preferred flag, populate a default list, and filter or export the empty country list."
+    },
+    "Admin/authenticationProviders": {
+      "label": "Authentication Providers",
+      "route": "#Admin/authenticationProviders",
+      "create": {
+        "fields": [
+          "name"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing"
+        ]
+      },
+      "textHash": "e64fe0e9647a",
+      "what": "This Authentication Providers admin screen lets you create a new provider by entering a name, or export the currently empty provider list."
+    },
+    "Admin/oAuthClients": {
+      "label": "OAuth Clients",
+      "route": "#Admin/oAuthClients",
+      "create": {
+        "fields": [
+          "name",
+          "redirectUris",
+          "description"
+        ],
+        "required": [
+          "name"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "a264e507981b",
+      "what": "This screen lists OAuth clients with filters and actions, and lets you register a new client by entering its name, redirect URIs, and description."
+    },
+    "Admin/import": {
+      "label": "Import",
+      "route": "#Admin/import",
+      "textHash": "afe43bf12fce",
+      "what": "This Import screen lets you upload a UTF-8 CSV file, choose entity type, set create-only behavior and parsing options, then continue to the next step."
+    },
+    "Admin/attachments": {
+      "label": "Attachments",
+      "route": "#Admin/attachments",
+      "list": {
+        "columns": [
+          "Name",
+          "Role",
+          "Parent",
+          "Related",
+          "Created At",
+          "Size (bytes)"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "cda606d686f8",
+      "what": "This Attachments admin screen lists uploaded files with their name, role, parent record, size, and creation time, letting you filter, view, or remove them."
+    },
+    "Admin/jobs": {
+      "label": "Jobs",
+      "route": "#Admin/jobs",
+      "list": {
+        "columns": [
+          "Name",
+          "Status",
+          "Execute At",
+          "Queue",
+          "Executed At",
+          "Created At"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "e5a5b7f2132f",
+      "what": "This Jobs screen lists background job runs with their status, queue, and timestamps, letting you filter, refresh, view, or remove individual jobs."
+    },
+    "Admin/emailAddresses": {
+      "label": "Email Addresses",
+      "route": "#Admin/emailAddresses",
+      "list": {
+        "columns": [
+          "Name",
+          "Opted Out",
+          "Invalid"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "87858d517a64",
+      "what": "This admin screen lists 127 email addresses with Opted Out and Invalid flags, letting you filter, view, or remove entries."
+    },
+    "Admin/phoneNumbers": {
+      "label": "Phone Numbers",
+      "route": "#Admin/phoneNumbers",
+      "list": {
+        "columns": [
+          "Name",
+          "Type",
+          "Opted Out",
+          "Invalid"
+        ],
+        "actions": [
+          "fullRefresh"
+        ],
+        "rows": 20
+      },
+      "textHash": "caead887509e",
+      "what": "This Admin screen lists 169 phone numbers with their type, opt-out and invalid status, letting you filter, view, or remove them."
+    },
+    "Admin/appSecrets": {
+      "label": "App Secrets",
+      "route": "#Admin/appSecrets",
+      "create": {
+        "fields": [
+          "name",
+          "value",
+          "description"
+        ],
+        "required": [
+          "name",
+          "value"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "36709be5a5f6",
+      "what": "A admin page for creating app secrets from name, value, and description fields, with a list area that currently shows no data."
+    },
+    "Admin/oAuthProviders": {
+      "label": "OAuth Providers",
+      "route": "#Admin/oAuthProviders",
+      "create": {
+        "fields": [
+          "name",
+          "isActive",
+          "clientId",
+          "authorizationEndpoint",
+          "tokenEndpoint",
+          "scopes",
+          "scopeSeparator",
+          "authorizationParams",
+          "authorizationPkce",
+          "description"
+        ],
+        "required": [
+          "name",
+          "clientId",
+          "authorizationEndpoint",
+          "tokenEndpoint"
+        ],
+        "buttons": [
+          "save",
+          "cancel",
+          "saveAndContinueEditing",
+          "saveAndNew"
+        ]
+      },
+      "textHash": "34c50bb6952d",
+      "what": "This screen lets an admin create a new OAuth provider by filling in its name, client ID, endpoints, scopes, and PKCE settings, or review the empty provider list."
+    },
+    "Admin/pipelines": {
+      "label": "Pipelines",
+      "route": "#Admin/pipelines",
+      "textHash": "95a60b5d2162",
+      "what": "The Pipelines admin screen lists entity types that have pipelines enabled, but none are currently set up, so there is nothing to edit here."
+    },
+    "Admin/appLog": {
+      "label": "App Log",
+      "route": "#Admin/appLog",
+      "textHash": "3eb416223e9e",
+      "what": "The \"App Log\" screen (#Admin/appLog) has no table or create form, so it offers no visible actions to a visitor."
+    },
+    "Admin/formulaSandbox": {
+      "label": "Formula Sandbox",
+      "route": "#Admin/formulaSandbox",
+      "textHash": "f94ba8490ccf",
+      "what": "The Formula Sandbox is an admin screen where you pick a target type and target, then run a formula to see its output or any error."
+    },
+    "Admin/salesPackSettings": {
+      "label": "Settings",
+      "route": "#Admin/salesPackSettings",
+      "textHash": "8ccfa299b926",
+      "what": "This Administration Settings screen lets a visitor configure company-wide options such as pricing, inventory, accounting, seller information, email templates, and PDF templates, then save or cancel."
+    },
+    "Admin/subscriptionIntervals": {
+      "label": "Subscription Intervals",
+      "route": "#Admin/subscriptionIntervals",
+      "textHash": "34797366eb05",
+      "what": "This admin screen lists subscription intervals such as 1 Month and 1 Year, where you can add new ones or save changes."
+    }
+  }
+}
