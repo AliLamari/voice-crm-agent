@@ -477,8 +477,8 @@ Next, in order:
 - `bun test` — the synthetic gate: revision binding, duplicate consent, the
   yes/no table, the tool loop with a stubbed model, the turn/lease/day budgets.
   No network, no browser.
-- Voice limits, all overridable by env: 20 turns per minute per viewer, 400 per
-  process, 600 per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`,
+- Voice limits, all overridable by env: 40 turns per minute across all viewers,
+  400 per process, 600 per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`,
   `VOICE_DAILY_TURNS`). A curious visitor must not hit a cap before they are
   done; the cap is a wallet guard, not a pace. The day counter lives in `.data/usage.json` and survives
   restarts; the first viewer to speak holds the browser until they leave or go

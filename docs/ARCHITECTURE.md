@@ -527,9 +527,11 @@ German line is not read with English phonetics. Results are cached in memory by
 `model|voice|language|text` (20 MB / 500 entries), so a repeated demo line costs
 nothing and starts instantly, and the same words in another language are a
 different recording. The
-character budget (`voice.chars`, 40k ≈ $1.6) counts only cache misses and turns
-the voice off, with one honest line in the chat, when it runs out. No key means
-no voice and the header says `agent off`.
+character budget (`voice.dailyChars`, 60k ≈ $2.4 a day) counts only cache
+misses, is written to `.data/usage.json`, and turns the voice off with one
+honest line in the chat when the day's budget is gone — a long-lived server
+recovers at midnight instead of staying silent. No key means no voice and the
+header says `agent off`.
 
 **The language is chosen, not guessed.** `web/languages.ts` holds one row per
 offered language — English, German, French, Spanish, Italian, Dutch, Polish,
@@ -715,25 +717,27 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `voice.model` | `elevenlabs/eleven-flash-v2.5` | low-latency conversational TTS, $40/1M chars |
 | `voice.suggestModel` | `anthropic/claude-haiku-5.5` | writes the three next-line chips; one tiny call per turn |
 | language table | 8 rows | `src/web/languages.ts`: code, label, English name, ElevenLabs voice, greeting, three openers |
-| `voice.chars` | 40 000 | paid characters per process (≈$1.6), cache misses only |
+| `voice.dailyChars` | 60 000 | paid characters per day (≈$2.4), cache misses only, persisted |
 | `voice.sttModel` | `openai/gpt-4o-mini-transcribe` | one request per utterance, ~$0.003/min |
 | `voice.sttTurns` | 300 | hard cap on transcribed utterances per process |
 | `voice.agentModel` | `anthropic/claude-haiku-5.5` | followed the flow at ~1 s per call; gpt-5-nano needed reasoning and misread names without it |
-| `voice.turnsPerMinute` | 20 | a fast, curious visitor finished 7 turns in a minute and hit 8; 20 leaves room without allowing a loop |
+| `voice.turnsPerMinute` | 40 | a minute window across all viewers; loose enough for two people talking at once, tight enough to bound a loop |
 | `voice.maxTurns` | 400 | per process, bounded even if the day counter is reset |
 | `voice.dailyTurns` | 600 | persisted in `.data/usage.json`, survives restarts (~$1.4/day worst case) |
 | `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
 
 Test and ops seams are listed there too, so they are discoverable:
 `HEADFUL`, `BROWSER_CDP_URL`, `SKIP_LOGIN`, `OSCROLL`, `ALLOWED_ORIGIN`,
-`VOICE_TTS_MODEL`, `VOICE_TTS_CHARS`, `VOICE_STT_MODEL`,
+`VOICE_TTS_MODEL`, `VOICE_DAILY_CHARS`, `VOICE_STT_MODEL`,
 `VOICE_SUGGEST_MODEL`,
 `VOICE_STT_LANGUAGE`, `VOICE_STT_PROMPT`, `VOICE_STT_TURNS`, `VOICE_AGENT_MODEL`,
-`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`.
+`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`, `VOICE_SPEECH`.
 
 Each turn logs the model's own `usage.cost` and what is left of the day, e.g.
 `turn 7.8s llm $0.00042 left today 299 "His email is john@example.com"`. The
-TTS side is bounded by `voice.chars`, the STT side by `voice.sttTurns`.
+TTS side is bounded by `voice.dailyChars`, which is written to
+`.data/usage.json` and resets with the day; the STT side by `voice.sttTurns`,
+per process.
 
 The model request sets `reasoning: { effort: "minimal" }`: tool choice needs no
 chain of thought. Measured on gpt-5-nano, 4.8 s and 384 reasoning tokens became
