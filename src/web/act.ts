@@ -1,0 +1,512 @@
+import type { Page } from "playwright";
+
+import { searchList } from "./crm/search";
+import { matchOption, normalizeOption } from "./options";
+import { recordName } from "./screen";
+import { lastHandles, readScreen, type HandleIdentity, type Screen, type ScreenAction, type ScreenField } from "./screen";
+
+/**
+ * Actions on screen handles. A handle is a promise about what the model saw:
+ * `f2` meant "the field labelled Last Name" when it was handed out. Every call
+ * re-reads the page first and refuses when the label, name or role behind that
+ * handle changed — so an interrupted turn cannot type into the wrong box or
+ * press a different button.
+ */
+
+export type ActFailure = {
+  ok: false;
+  code: "stale" | "not-found" | "not-editable" | "needs-confirmation" | "not-submit" | "page-error";
+  message: string;
+};
+
+export type ActResult<T> = { ok: true; value: T } | ActFailure;
+
+const HANDLE = /^[far]\d+$/;
+
+const failure = (code: ActFailure["code"], message: string): ActFailure => ({ ok: false, code, message });
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
+
+/** The marker `readScreen` writes on every element it hands out a handle for. */
+const marker = (page: Page, id: string) => page.locator(`[data-agent-handle="${id}"]`);
+
+/** True only when two snapshots mean the same element behind a handle. */
+export function sameHandle(before: HandleIdentity, now: HandleIdentity): boolean {
+  return before.kind === now.kind && before.label === now.label && before.name === now.name && before.role === now.role;
+}
+
+/** A fresh screen plus proof that the handle still names the same thing. */
+async function resolve(
+  page: Page,
+  id: string,
+): Promise<{ ok: true; screen: Screen; field?: ScreenField; action?: ScreenAction; row?: Screen["rows"][number] } | ActFailure> {
+  if (!HANDLE.test(id)) return failure("not-found", `"${id}" is not a handle; use the ids from the last screen read`);
+
+  const before = lastHandles(page).get(id);
+  const screen = await readScreen(page);
+  const field = screen.fields.find((candidate) => candidate.id === id);
+  const action = screen.actions.find((candidate) => candidate.id === id);
+  const row = screen.rows.find((candidate) => candidate.id === id);
+  if (!field && !action && !row) return failure("not-found", `there is no ${id} on this screen; read the screen again`);
+
+  const now: HandleIdentity = field
+    ? { kind: "field", label: field.label, name: field.name, role: "" }
+    : action
+      ? { kind: "action", label: action.label, name: "", role: action.role }
+      : { kind: "row", label: row!.label, name: row!.key, role: "open" };
+
+  if (before && !sameHandle(before, now)) {
+    return failure("stale", `${id} was "${before.label}", now it is "${now.label}"; read the screen again`);
+  }
+
+  return { ok: true, screen, field, action, row };
+}
+
+/** Writes one value into the field behind a handle and returns what it holds. */
+export async function typeInto(
+  page: Page,
+  fieldId: string,
+  value: string,
+): Promise<ActResult<{ field: string; value: string; onForm: boolean }>> {
+  try {
+    const resolved = await resolve(page, fieldId);
+    if (!resolved.ok) return resolved;
+    const { screen, field } = resolved;
+    if (!field) return failure("not-found", `${fieldId} is an action, not a field`);
+    if (!field.editable) return failure("not-editable", `"${field.label}" cannot be typed into`);
+
+    const target = marker(page, fieldId);
+    if ((await target.count()) !== 1) {
+      return failure("stale", `"${field.label}" is no longer on screen as ${fieldId}; read the screen again`);
+    }
+
+    if (field.type === "checkbox") {
+      await target.setChecked(/^(true|yes|1)$/i.test(value), { timeout: 10_000 });
+    } else if (field.type === "select") {
+      // A selectize enum: open it, read the options, take the matching one. An
+      // empty value means "the first option", which is how the tour fills a
+      // required enum without inventing a label.
+      //
+      // Do not type to filter: Espo's selectize drops the shown item while
+      // filtering and closes the list on a miss, which left the form looking
+      // empty after a wrong value. Every enum option is already in the DOM, so
+      // a match and a click are enough.
+      const box = target.locator(".selectize-input").first();
+      await box.click({ timeout: 10_000 });
+      const dropdown = page.locator(".selectize-dropdown:visible").last();
+      await dropdown.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+
+      // Read the option and the element it lives on in one pass: a selectize
+      // dropdown for a nullable enum starts with an empty placeholder, so the
+      // n-th real label is not the n-th element. Clicking by the old index chose
+      // "Mrs." when "Dr." was asked for.
+      const options = await dropdown
+        .locator(".option")
+        .evaluateAll((nodes) =>
+          nodes
+            .map((node, position) => ({ position, text: (node.textContent ?? "").replace(/\s+/g, " ").trim() }))
+            .filter((option) => option.text.length > 0),
+        )
+        .catch(() => [] as { position: number; text: string }[]);
+      const labels = options.map((option) => option.text);
+      const index = matchOption(labels, value);
+      if (index < 0) {
+        // Close the list by clicking the field's own label: Escape would cancel
+        // the whole edit form in Espo, and the form must stay usable after a
+        // refusal. The refusal names the options that do exist.
+        const close = field.cell ? page.locator(`.cell[data-name="${field.cell}"] label`).first() : null;
+        if (close && (await close.count())) await close.click({ timeout: 3_000 }).catch(() => {});
+        else await page.keyboard.press("Escape").catch(() => {});
+        await page.waitForTimeout(150);
+        if (!labels.length) return failure("not-found", `"${field.label}" shows no options to choose from`);
+        return failure(
+          "not-found",
+          `no option matches "${value}" in ${field.label}; options: ${labels.slice(0, 8).join(", ")}`,
+        );
+      }
+      await dropdown.locator(".option").nth(options[index]!.position).click({ timeout: 10_000 });
+      const chosen = labels[index]!;
+
+      // Selectize rebuilds the control on a choice and the handle goes with it,
+      // so the proof is read by name instead of from the marked element: a
+      // locator on a gone handle waited out its 30 s timeout on every select —
+      // measured 33 s per change, which read as a frozen demo. The proof is the
+      // field's own chosen item, not the whole cell: a sibling select in the same
+      // cell (Preferences holds three) must not be able to satisfy it.
+      const applied = () =>
+        page.evaluate(
+          ({ name, cell, want }) => {
+            const box =
+              document.querySelector(`.field[data-name="${name}"]`) ??
+              document.querySelector(`.cell[data-name="${cell}"] .field`);
+            const picked = [...(box?.querySelectorAll(".selectize-input .item") ?? [])]
+              .map((node) => node.textContent ?? "")
+              .join(" ")
+              .replace(/\s+/g, " ");
+            return picked.includes(want);
+          },
+          { name: field.name, cell: field.cell || field.name, want: chosen },
+        );
+      let shown = await applied();
+      for (let attempt = 0; attempt < 8 && !shown; attempt += 1) {
+        await page.waitForTimeout(80);
+        shown = await applied();
+      }
+      if (!shown) return failure("page-error", `"${field.label}" did not take "${chosen}"`);
+      return { ok: true, value: { field: field.name, value: chosen, onForm: screen.kind === "form" } };
+    } else if (field.type === "lookup") {
+      // A link field: open its own picker, search there, take the matching row.
+      // An empty value means "the first existing record", which is how a
+      // required link is filled without inventing a name.
+      const picker = page.locator(`[data-agent-picker="${fieldId}"]`);
+      if ((await picker.count()) !== 1) {
+        return failure("stale", `"${field.label}" has no picker any more; read the screen again`);
+      }
+      await picker.click({ timeout: 10_000 });
+
+      const modal = page.locator(".modal:visible").first();
+      await modal.waitFor({ state: "visible", timeout: 8_000 });
+
+      const openModal = () =>
+        page.evaluate(() => {
+          const open = [...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0);
+          return open ? [...open.querySelectorAll(".list-row")].map((row) => row.textContent ?? "").join("|") : "";
+        });
+      const labelsNow = () =>
+        page.evaluate(() => {
+          const open = [...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0);
+          if (!open) return [] as string[];
+          return [...open.querySelectorAll(".list-row")]
+            .map((row) =>
+              (row.querySelector('a[href*="/view/"]')?.textContent ?? row.textContent ?? "").replace(/\s+/g, " ").trim(),
+            )
+            .filter(Boolean);
+        });
+
+      const before = await openModal();
+      const filter = modal.locator('input[data-name="textFilter"]').first();
+      if (value.trim() && (await filter.count())) {
+        await filter.fill(value);
+        await filter.press("Enter");
+        // The picker list refetches on its own; wait for the rows to change
+        // rather than for a delay, exactly as the list search does.
+        await page
+          .waitForFunction(
+            (previous) => {
+              const open = [...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0);
+              const now = open ? [...open.querySelectorAll(".list-row")].map((row) => row.textContent ?? "").join("|") : "";
+              return now !== previous;
+            },
+            before,
+            { timeout: 8_000 },
+          )
+          .catch(() => {});
+      } else {
+        await page
+          .waitForFunction(() => {
+            const open = [...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0);
+            return Boolean(open?.querySelector(".list-row"));
+          }, null, { timeout: 8_000 })
+          .catch(() => {});
+      }
+
+      // A refusal must leave the form usable: close the picker explicitly,
+      // Escape is not guaranteed to reach it.
+      const closePicker = async () => {
+        const close = modal.getByRole("button", { name: "Cancel", exact: true }).first();
+        if (await close.count()) await close.click({ timeout: 5_000 }).catch(() => {});
+        await modal.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
+      };
+
+      const labels = await labelsNow();
+      if (!labels.length) {
+        // Say what does exist instead of leaving the agent to guess.
+        let found: string[] = [];
+        if (value.trim() && (await filter.count())) {
+          await filter.fill("").catch(() => {});
+          await filter.press("Enter").catch(() => {});
+          await page
+            .waitForFunction(() => {
+              const open = [...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0);
+              return Boolean(open?.querySelector(".list-row"));
+            }, null, { timeout: 4_000 })
+            .catch(() => {});
+          found = await labelsNow();
+        }
+        await closePicker();
+        const list = found.length ? `; found: ${found.slice(0, 5).join(", ")}` : "";
+        return failure(
+          "not-found",
+          value.trim() ? `no record matches "${value}" for ${field.label}${list}` : `the picker for ${field.label} shows no records`,
+        );
+      }
+
+      const index = matchOption(labels, value);
+      if (index < 0) {
+        await closePicker();
+        return failure(
+          "not-found",
+          `no record matches "${value}" for ${field.label}; found: ${labels.slice(0, 5).join(", ")}`,
+        );
+      }
+
+      await modal.locator(".list-row").nth(index).locator('a[href*="/view/"]').first().click({ timeout: 10_000 });
+      await modal.waitFor({ state: "hidden", timeout: 8_000 }).catch(() => {});
+
+      // Typing a name without picking a record leaves the hidden id empty, and
+      // the CRM would silently save a link to nothing. The id is the proof.
+      const chosen = labels[index]!;
+      const after = await readScreen(page);
+      const now = after.fields.find((candidate) => candidate.name === field.name);
+      const fresh = page.locator(`[data-agent-handle="${now?.id ?? fieldId}"]`);
+      const linkId = await fresh
+        .evaluate((input) => {
+          const cell = input.closest(".cell[data-name]");
+          return (cell?.querySelector('input[type="hidden"][data-name$="Id"]') as HTMLInputElement | null)?.value ?? "";
+        })
+        .catch(() => "");
+      const shown = now?.value ?? (await fresh.inputValue().catch(() => ""));
+      if (!linkId || !normalizeOption(shown).includes(normalizeOption(chosen))) {
+        return failure("page-error", `the picker did not set ${field.label}`);
+      }
+      return { ok: true, value: { field: field.name, value: chosen, onForm: screen.kind === "form" } };
+    } else {
+      await target.fill(value, { timeout: 10_000 });
+    }
+
+    // The input decides what it holds: a lookup may rewrite what was typed, and
+    // the model must be told that rather than assume its string stuck.
+    const actual = await target.inputValue({ timeout: 5_000 }).catch(() => value);
+    return { ok: true, value: { field: field.name, value: actual, onForm: screen.kind === "form" } };
+  } catch (error) {
+    return failure("page-error", messageOf(error));
+  }
+}
+
+/**
+ * Presses the button behind a handle. Saving is not here on purpose: a submit
+ * goes through `submit`, which needs a confirmed draft, so no click can bypass
+ * the gate.
+ */
+export async function clickAction(
+  page: Page,
+  actionId: string,
+): Promise<ActResult<{ label: string; role: string; where: string }>> {
+  try {
+    const resolved = await resolve(page, actionId);
+    if (!resolved.ok) return resolved;
+
+    // A row is clicked through the same handle and reports the record it opened.
+    if (resolved.row) {
+      if (!resolved.row.key) return failure("not-found", `"${resolved.row.label}" has no record link to open`);
+      const link = marker(page, actionId);
+      if ((await link.count()) !== 1) {
+        return failure("stale", `"${resolved.row.label}" is no longer on screen; read the screen again`);
+      }
+      await link.click({ timeout: 10_000 });
+      try {
+        await page.waitForFunction(() => /\/view\//.test(location.hash), null, { timeout: 15_000 });
+      } catch {
+        return failure("page-error", `"${resolved.row.label}" did not open a record`);
+      }
+      return { ok: true, value: { label: resolved.row.label, role: "open", where: "row" } };
+    }
+
+    const { action } = resolved;
+    if (!action) return failure("not-found", `${actionId} is a field, not an action`);
+    if (action.role === "submit") {
+      return failure("needs-confirmation", `"${action.label}" saves; use submit(${actionId}) so the draft is confirmed`);
+    }
+    if (action.role === "destructive") {
+      return failure("needs-confirmation", `"${action.label}" deletes; use remove() so the user confirms this record`);
+    }
+
+    const target = marker(page, actionId);
+    if ((await target.count()) !== 1) {
+      return failure("stale", `"${action.label}" is no longer on screen as ${actionId}; read the screen again`);
+    }
+
+    await target.click({ timeout: 10_000 });
+    return { ok: true, value: { label: action.label, role: action.role, where: action.where } };
+  } catch (error) {
+    return failure("page-error", messageOf(error));
+  }
+}
+
+export type SaveAnswer = {
+  outcome: "saved" | "validation" | "duplicate" | "unchanged";
+  url: string;
+  /** The cells the CRM marked, when it marked any. */
+  messages: string[];
+};
+
+/**
+ * Waits for the CRM to answer a save. It answers in one of four ways: it opens
+ * the record, it marks cells it rejects, it asks about a duplicate, or — on a
+ * settings page saved in place — its Save button goes (or it says there was
+ * nothing to save). Which one it was is read from the page, never assumed.
+ */
+export async function saveAnswer(page: Page, submitId?: string): Promise<SaveAnswer> {
+  await page.waitForFunction(
+    (id) => {
+      const toast = document.querySelector("#notification") as HTMLElement | null;
+      const notModified = Boolean(toast && toast.offsetWidth > 0 && /not modified/i.test(toast.textContent ?? ""));
+      return (
+        /\/view\//.test(location.hash) ||
+        Boolean(document.querySelector(".record .cell.has-error")) ||
+        // A prompt inserted but still fading in has no size yet; treating it as
+        // open here would read the URL before it is actionable.
+        Boolean([...document.querySelectorAll(".modal")].find((modal) => (modal as HTMLElement).offsetWidth > 0)) ||
+        // A settings page (Preferences, Administration) saves in place: the
+        // route does not change and no record view opens, so the Save button
+        // going is the only proof that the page accepted it.
+        (Boolean(id) && !document.querySelector(`[data-agent-handle="${id}"]`)) ||
+        notModified
+      );
+    },
+    submitId ?? null,
+    { timeout: 20_000 },
+  );
+
+  if (await page.locator(".record .cell.has-error").count()) {
+    const messages = await page.evaluate(() =>
+      [...document.querySelectorAll(".record .cell.has-error")].map((cell) => cell.getAttribute("data-name") ?? "field"),
+    );
+    return { outcome: "validation", url: page.url(), messages };
+  }
+  if (await page.locator(".modal:visible").count()) return { outcome: "duplicate", url: page.url(), messages: [] };
+  const unchanged = await page.evaluate(() => {
+    const toast = document.querySelector("#notification") as HTMLElement | null;
+    return Boolean(toast && toast.offsetWidth > 0 && /not modified/i.test(toast.textContent ?? ""));
+  });
+  if (unchanged) return { outcome: "unchanged", url: page.url(), messages: [] };
+  return { outcome: "saved", url: page.url(), messages: [] };
+}
+
+/**
+ * Presses a save button. The argument is the confirmation gate at the type
+ * level: the only shape accepted carries `confirmed: true`, so no branch can
+ * save a draft the user has not approved. Binding that yes to a draft revision
+ * is the gate's job in `core/`.
+ */
+export async function submitAction(
+  page: Page,
+  actionId: string,
+  gate: { confirmed: true },
+): Promise<ActResult<SaveAnswer>> {
+  void gate;
+  try {
+    const resolved = await resolve(page, actionId);
+    if (!resolved.ok) return resolved;
+
+    const { action } = resolved;
+    if (!action) return failure("not-found", `${actionId} is a field, not an action`);
+    if (action.role !== "submit") {
+      return failure("not-submit", `"${action.label}" does not save; use click(${actionId}) instead`);
+    }
+
+    const target = marker(page, actionId);
+    if ((await target.count()) !== 1) {
+      return failure("stale", `"${action.label}" is no longer on screen as ${actionId}; read the screen again`);
+    }
+
+    await target.click({ timeout: 10_000 });
+    return { ok: true, value: await saveAnswer(page, actionId) };
+  } catch (error) {
+    return failure("page-error", messageOf(error));
+  }
+}
+
+/**
+ * Answers an open dialog that asks whether to create a duplicate, with its own
+ * Create button. It is separate from `click` on purpose: creating a duplicate is
+ * a second question, and it needs the gate's separate consent.
+ */
+export async function confirmDialog(page: Page): Promise<ActResult<SaveAnswer>> {
+  try {
+    const screen = await readScreen(page);
+    const create = screen.actions.find((action) => action.where === "dialog" && action.role === "create");
+    if (!create) return failure("not-found", "no dialog with a Create button is open");
+
+    const target = marker(page, create.id);
+    if ((await target.count()) !== 1) return failure("stale", "the dialog changed; read the screen again");
+
+    await target.click({ timeout: 10_000 });
+    return { ok: true, value: await saveAnswer(page) };
+  } catch (error) {
+    return failure("page-error", messageOf(error));
+  }
+}
+
+/**
+ * Deletes the record that is open, then proves it is gone. The caller is the
+ * gate's business: `remove` must not run unless the user said yes to this exact
+ * record. EspoCRM keeps Remove inside the record's "…" menu, so the menu is
+ * opened first; the confirmation dialog is answered by its Remove button, and
+ * the old URL is reopened to check the record no longer exists.
+ */
+export async function removeRecord(
+  page: Page,
+  id: string,
+  url: string,
+): Promise<ActResult<{ id: string; label: string }>> {
+  try {
+    // The caller may be on another record after a previous delete.
+    if (!page.url().includes(`/view/${id}`)) {
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(800);
+    }
+
+    let screen = await readScreen(page);
+    if (screen.kind !== "record") return failure("not-found", "no record is open to remove");
+
+    // Remember what the record is called and where its list lives: after the
+    // delete, absence from that list is the proof (the record's old URL still
+    // renders a stale view, so the URL proves nothing).
+    const values = Object.fromEntries(screen.fields.map((field) => [field.name, field.value]));
+    const label = recordName(values) || screen.fields.find((field) => field.value.trim())?.value || "";
+    const listRoute = url.split("/view/")[0] ?? "#";
+
+    let remove = screen.actions.find((action) => action.role === "destructive");
+    if (!remove) {
+      const menu = page.locator(".record .detail-button-container .dropdown-toggle").first();
+      if (!(await menu.count())) return failure("not-found", "this record has no Remove action");
+      await menu.click({ timeout: 5_000 });
+      await page.waitForTimeout(400);
+      screen = await readScreen(page);
+      remove = screen.actions.find((action) => action.role === "destructive");
+    }
+    if (!remove) return failure("not-found", "this record has no Remove action");
+
+    await marker(page, remove.id).click({ timeout: 10_000 });
+
+    const dialog = page.locator(".modal:visible").first();
+    await dialog.waitFor({ state: "visible", timeout: 8_000 });
+    const confirm = dialog.getByRole("button", { name: /^(remove|delete|yes|ok)$/i }).first();
+    if (!(await confirm.count())) {
+      await dialog.getByRole("button", { name: /^cancel$/i }).first().click({ timeout: 5_000 }).catch(() => {});
+      return failure("not-found", "the delete dialog has no Remove button");
+    }
+    await confirm.click({ timeout: 10_000 });
+
+    await page.waitForFunction((wanted) => !location.hash.includes(`/view/${wanted}`), id, { timeout: 15_000 });
+
+    // Proof by list: search for the record's own label and require no row with
+    // this id. Espo's router keeps showing a stale view at a deleted record's
+    // URL, so opening that URL again would prove nothing.
+    await page.goto(`${listRoute}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(800);
+    if (label) {
+      const found = await searchList(page, label);
+      if (!found.ok) return failure("page-error", `the list could not be searched to prove the delete: ${found.message}`);
+    }
+    const list = await readScreen(page);
+    if (list.rows.some((row) => row.key === id)) {
+      return failure("page-error", `record ${id} is still in the list after Remove`);
+    }
+    return { ok: true, value: { id, label } };
+  } catch (error) {
+    return failure("page-error", messageOf(error));
+  }
+}
