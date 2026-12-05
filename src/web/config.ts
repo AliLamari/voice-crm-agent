@@ -30,11 +30,12 @@ const count = (
   return parsed;
 };
 
-const PORT = 4173;
+// One app, one port by default. The scenario gate needs a second instance that
+// does not fight the demo for the browser, so PORT is overridable for tools
+// only; the demo itself still runs on 4173.
+const PORT = Number(process.env.PORT ?? 4173);
 
 export const config = {
-  // One app, one port. Not configurable on purpose: a second instance on another
-  // port is how a dozen stale servers piled up during the scroll work.
   port: PORT,
 
   // Pinned so canvas CSS pixels and CRM pixels keep one ratio.
@@ -45,6 +46,9 @@ export const config = {
     // A persistent profile keeps the demo session across restarts; the login
     // round trip is the only slow part of starting up.
     profile: text("BROWSER_PROFILE", ".browser-profile"),
+    // Scripts (`snapshot`, `flow`) drive their own browser so they never fight
+    // the running demo for the profile lock.
+    flowProfile: text("FLOW_PROFILE", ".browser-profile-flow"),
     /** HEADFUL=1 shows the browser window; debugging only. */
     headful: process.env.HEADFUL === "1",
     /** BROWSER_CDP_URL attaches to an already-running browser instead of launching. */
@@ -65,6 +69,49 @@ export const config = {
     // VP9 target. Lands at 5.7–6.7 Mbit/s on the demo, ~6 on a good link.
     bitrate: count("STREAM_BITRATE", 8_000_000),
     codec: "vp09.00.10.08",
+  },
+
+  // The agent's voice. One provider, one key, one budget: cached lines are free,
+  // so the character budget below only counts what was actually sent.
+  voice: {
+    /** OpenRouter key; without it the agent stays silent and says why once. */
+    apiKey: process.env.OPENROUTER_API_KEY ?? "",
+    /**
+     * `VOICE_SPEECH=off` turns speech off both ways while developing: no
+     * synthesis, no recognition, no characters billed. The chat still shows
+     * every line, which is what a developer actually reads.
+     */
+    enabled: text("VOICE_SPEECH", "on").trim().toLowerCase() !== "off",
+    baseUrl: text("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+    /** Eleven Flash: the low-latency conversational model, $40 per 1M characters. */
+    model: text("VOICE_TTS_MODEL", "elevenlabs/eleven-flash-v2.5"),
+    /**
+     * Paid characters per day, persisted: 60k is roughly $2.4 with the cache on
+     * top. A process-lifetime cap ran out on a long-lived server and then stayed
+     * silent forever; a daily one resets without a restart.
+     */
+    dailyChars: count("VOICE_DAILY_CHARS", 60_000, 1),
+    /** STT: same key; a transcribed utterance is one request. */
+    sttModel: text("VOICE_STT_MODEL", "openai/gpt-4o-mini-transcribe"),
+    sttLanguage: text("VOICE_STT_LANGUAGE", "en"),
+    /** Names the recognizer would otherwise guess at. */
+    sttPrompt: text("VOICE_STT_PROMPT", "Contact names in this demo: John Miller, Müller. EspoCRM."),
+    /** Utterances per process; each is ~$0.0005 at this model's price. */
+    sttTurns: count("VOICE_STT_TURNS", 300, 1),
+    /** The model that chooses tools. Haiku was the one that followed the flow at ~1 s per call; gpt-5-nano needed reasoning, and with reasoning off it misread names. */
+    agentModel: text("VOICE_AGENT_MODEL", "anthropic/claude-haiku-5.5"),
+    /** Writes the three next-line chips after a turn; same model, tiny prompt. */
+    suggestModel: text("VOICE_SUGGEST_MODEL", "anthropic/claude-haiku-5.5"),
+    /**
+     * Wallet guards: a minute window across every viewer, a hard count for the
+     * process, and a daily count that survives restarts. Sized for a curious
+     * visitor, not for a script — a curious one hits a low cap in a minute and
+     * reads it as a broken demo — while staying loose enough that two people
+     * talking at once do not lock each other out.
+     */
+    maxTurns: count("VOICE_MAX_TURNS", 400, 1),
+    turnsPerMinute: count("VOICE_TURNS_PER_MINUTE", 40, 1),
+    dailyTurns: count("VOICE_DAILY_TURNS", 600, 1),
   },
 
   // The socket drives a logged-in CRM, so only these pages may open it. Loopback

@@ -1,6 +1,23 @@
 import type { CDPSession, Page } from "playwright";
 import { config } from "./config";
 import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
+import { synthesize } from "../voice/tts";
+import { looksLikeSpeech, transcribe } from "../voice/stt";
+import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
+import { DraftGate, isNo, isYes } from "../core/gate";
+import { DriverLease } from "../core/lease";
+import { TurnBudget } from "../core/limits";
+import { openRouterLlm, type Llm, type LlmMessage } from "../core/llm";
+import { systemPromptFor } from "../core/prompt";
+import { DailyCounter } from "../core/spend";
+import { openSection } from "./crm/navigate";
+import { searchList } from "./crm/search";
+import { clickAction, confirmDialog, removeRecord, submitAction, typeInto, type SaveAnswer } from "./act";
+import { LANGUAGES, languageFor } from "./languages";
+import { findSection, loadSiteMap, resolveSection, searchSections, sectionForRoute, sectionLabels } from "./site/map";
+import { readScreen, recordName } from "./screen";
+import { suggestChips } from "./suggest";
+import { verifySaved } from "./verify";
 
 /**
  * The app shell: the CRM as a full-bleed interactive background.
@@ -40,6 +57,10 @@ let pendingInputAt = 0;
 const latencies: number[] = [];
 const frameTimes: number[] = [];
 const clients = new Set<Bun.ServerWebSocket<unknown>>();
+// A stable id per connection: the driver lease and the rate window are keyed by
+// it, so a socket object never becomes a Map key that leaks.
+const connectionIds = new WeakMap<object, number>();
+let connectionSeq = 0;
 let frameWaiters: ((at: number) => void)[] = [];
 
 /** Resolves on the next screencast frame, or null if the page stayed static. */
@@ -71,6 +92,7 @@ let encoder: Bun.ServerWebSocket<unknown> | null = null;
 // that keeps dying must not spawn pages forever.
 let reopeningEncoder = false;
 let shuttingDown = false;
+let recovering = false;
 let reopenWindowAt = 0;
 let reopenCount = 0;
 
@@ -98,6 +120,21 @@ function requestKeyframeSoon(): void {
   if (now - keyframeAskedAt < 500) return;
   keyframeAskedAt = now;
   requestKeyframe();
+}
+
+let lastSeedAt = 0;
+/**
+ * Answers a viewer that lost its decoder. Flagging the encoder's next frame is
+ * not enough: a page that is not changing produces no next frame, and the viewer
+ * would sit out the break until someone moved the mouse. A fresh still *is* a
+ * frame, and it is encoded as the keyframe, so recovery does not depend on the
+ * CRM doing something.
+ */
+function reseedForViewer(): void {
+  const now = Date.now();
+  if (now - lastSeedAt < 300) return;
+  lastSeedAt = now;
+  void seedEncoder();
 }
 
 /** The helper tab inside the CRM browser that turns frames into a video stream. */
@@ -161,6 +198,782 @@ const broadcast = (data: string) => {
   for (const ws of clients) ws.send(data);
 };
 
+// The conversation as the rail shows it. Events are kept so a viewer who
+// connects mid-turn sees the lines already spoken, not a silent chat.
+type EventKind = "agent" | "user" | "tool" | "error";
+type Event = { at: number; kind: EventKind; text: string };
+let events: Event[] = [];
+
+const history = () => JSON.stringify({ type: "history", events });
+
+// Speech out. Lines are sent to every viewer and the run waits for the first
+// `spoken` ack, so narration and actions stay in step instead of drifting.
+const speech = { id: 0, warned: false };
+// The visitor can turn the agent's voice off; the words still appear in the chat.
+let speechMuted = false;
+const speechWaiters = new Map<number, () => void>();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Silent falls back to a readable pause: a line nobody hears still needs time. */
+async function silentOnce(reason: string): Promise<void> {
+  if (!speech.warned) {
+    speech.warned = true;
+    await emit("error", reason);
+  }
+  await sleep(900);
+}
+
+async function speak(text: string): Promise<void> {
+  // Dev: the line is already in the chat and nobody is listening to it here.
+  if (!config.voice.enabled) return;
+  if (speechMuted) return; // the line is already in the chat; nothing to synth
+  const { apiKey, baseUrl, model } = config.voice;
+  if (!apiKey) return silentOnce("speech is off: OPENROUTER_API_KEY is not set");
+  if (!clients.size) return; // nobody to hear it; do not spend on it
+  // The characters are charged per day, so a long-lived server recovers at
+  // midnight instead of going quiet for good.
+  if (dailyChars.left < text.length) return silentOnce("speech budget for today is used up");
+
+  const started = Date.now();
+  let result;
+  try {
+    const language = currentLanguage();
+    result = await synthesize(text, { apiKey, baseUrl, model, voice: language.voice, language: language.code });
+  } catch (error) {
+    console.error(`speech failed after ${Date.now() - started}ms: ${error instanceof Error ? error.message : String(error)}`);
+    await emit("error", `speech failed: ${error instanceof Error ? error.message : String(error)}`);
+    await sleep(600);
+    return;
+  }
+  // A cache hit costs nothing, so the budget only pays for real requests.
+  if (!result.cached) {
+    dailyChars.take(dayKey(), text.length);
+    saveUsage();
+  }
+  const synthMs = Date.now() - started;
+
+  speech.id += 1;
+  const id = speech.id;
+  const ack = new Promise<void>((resolve) => {
+    speechWaiters.set(id, resolve);
+    // A viewer that never reports playback must not stall the run.
+    setTimeout(() => {
+      if (speechWaiters.delete(id)) resolve();
+    }, 20_000);
+  });
+  broadcast(JSON.stringify({ type: "speech", id, mime: result.mime, data: Buffer.from(result.audio).toString("base64") }));
+  const playedFrom = Date.now();
+  await ack;
+  console.log(
+    `speech ${result.cached ? "cache" : "api"} ${currentLanguage().code} synth ${synthMs}ms, played ${Date.now() - playedFrom}ms, ${result.audio.byteLength}B "${text.slice(0, 60)}"`,
+  );
+}
+
+// Speech in. One utterance at a time, a hard cap on how many are transcribed,
+// and the transcript goes into the same chat the typed line writes to.
+const stt = { turns: config.voice.sttTurns, warned: false, busy: false };
+
+async function noteInput(reason: string): Promise<void> {
+  if (stt.warned) return;
+  stt.warned = true;
+  await emit("error", reason);
+}
+
+async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
+  const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
+  if (!config.voice.enabled) return noteInput("speech is off: VOICE_SPEECH=off");
+  if (!apiKey) return noteInput("agent off: OPENROUTER_API_KEY is not set");
+  if (stt.turns <= 0) return noteInput("speech input budget for this process is used up");
+  if (stt.busy) return;
+  if (typeof message.mime !== "string" || typeof message.data !== "string") return;
+  if (message.data.length > 4_000_000) return;
+
+  const audio = Buffer.from(message.data, "base64");
+  if (audio.byteLength < 1_500) return; // a click, not speech
+
+  stt.busy = true;
+  try {
+    const ask = (language?: string) =>
+      transcribe(audio, message.mime, { apiKey, baseUrl, model: sttModel, language, prompt: sttPrompt });
+    const first = await ask(languageCode);
+    let text = first.text;
+    let ms = first.ms;
+    let rescued = false;
+    if (!looksLikeSpeech(text, sttPrompt)) {
+      // The chosen language may simply be the wrong one for this voice, and a
+      // forced hint then yields nothing at all. Without a hint the model
+      // guesses well enough to rescue the turn.
+      const retry = await ask(undefined);
+      if (looksLikeSpeech(retry.text, sttPrompt)) {
+        text = retry.text;
+        ms += retry.ms;
+        rescued = true;
+      }
+    }
+    stt.turns -= 1;
+    if (!looksLikeSpeech(text, sttPrompt)) {
+      // Silence, a click, or the model echoing its own prompt: no turn, and
+      // nothing spoken back — that loop is how a quiet room spends money.
+      console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B "${first.text.slice(0, 60)}"`);
+      return;
+    }
+    // Cyrillic in a language that is not Russian is the one mismatch a script
+    // can prove, whatever the hint was: switch, so the answer, the voice and
+    // the next chips are understood. The recognizer transcribes the source
+    // language even when the wrong hint is forced, so this fires on a correct
+    // transcript too, not only on a rescued one.
+    if (/\p{Script=Cyrillic}{2,}/u.test(text) && languageCode !== "ru") {
+      console.log(`language ru: heard Cyrillic while set to ${languageCode}`);
+      applyLanguage("ru");
+    }
+    console.log(`stt ${ms}ms ${languageCode}${rescued ? " retry" : ""} ${audio.byteLength}B "${text}"`);
+    await handleUserTurn(ws, text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`stt failed: ${reason}`);
+    await emit("error", `speech input failed: ${reason}`);
+  } finally {
+    stt.busy = false;
+  }
+}
+
+async function emit(kind: EventKind, text: string): Promise<void> {
+  const event = { at: Date.now(), kind, text };
+  events.push(event);
+  if (events.length > 200) events.shift();
+  broadcast(JSON.stringify({ type: "event", ...event }));
+  if (kind === "agent") {
+    agentLines += 1;
+    // Only an answer to a turn describes a fresh screen; the greeting is spoken
+    // while the visitor has said nothing, and the openers must stay.
+    if (turnBusy) void publishSuggestions();
+    await speak(text);
+  }
+}
+
+/** Counts the agent's answer lines, so a turn can tell whether one was said. */
+let agentLines = 0;
+
+// The conversation. One session, one draft: the gate lives here, next to the
+// tools, so a save cannot be authorised by anything the model merely says.
+const gate = new DraftGate();
+// The visitor picks the language; nothing guesses it from the audio. Until a
+// page chooses, the configured default applies.
+let languageCode = languageFor(config.voice.sttLanguage).code;
+const currentLanguage = () => languageFor(languageCode);
+/** A conversation whose one fixed line — the language — matches the session. */
+const freshConversation = () => newConversation(systemPromptFor(currentLanguage().name));
+let conversation: LlmMessage[] = freshConversation();
+
+/** One place changes the session language: the prompt, the voice and every page. */
+function applyLanguage(code: unknown): void {
+  languageCode = languageFor(code).code;
+  if (conversation.length) {
+    conversation[0] = { role: "system", content: systemPromptFor(currentLanguage().name) };
+  }
+  broadcast(JSON.stringify({ type: "language", code: languageCode, openers: currentLanguage().openers }));
+}
+let turnBusy = false;
+const llm: Llm | null = config.voice.apiKey
+  ? openRouterLlm({ apiKey: config.voice.apiKey, baseUrl: config.voice.baseUrl, model: config.voice.agentModel })
+  : null;
+
+// Wallet guards and one driver per browser. The daily count is written to disk,
+// because a restart must not hand the public page a fresh budget.
+const budget = new TurnBudget(config.voice.maxTurns, config.voice.turnsPerMinute);
+const lease = new DriverLease(120_000);
+const daily = new DailyCounter(config.voice.dailyTurns);
+const dailyChars = new DailyCounter(config.voice.dailyChars);
+const USAGE_FILE = ".data/usage.json";
+const dayKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+
+async function loadUsage(): Promise<void> {
+  const file = Bun.file(USAGE_FILE);
+  if (!(await file.exists())) return;
+  const saved = (await file.json().catch(() => null)) as
+    | { turns?: { day?: string; used?: number }; chars?: { day?: string; used?: number }; day?: string; used?: number }
+    | null;
+  // The first version wrote a bare {day, used}: those are turns.
+  const turns = saved?.turns ?? saved;
+  const chars = saved?.chars;
+  if (turns?.day && typeof turns.used === "number") daily.restore(turns.day, turns.used, dayKey());
+  if (chars?.day && typeof chars.used === "number") dailyChars.restore(chars.day, chars.used, dayKey());
+}
+
+const saveUsage = () => {
+  const state = { turns: daily.serialize(), chars: dailyChars.serialize() };
+  void Bun.write(USAGE_FILE, JSON.stringify(state)).catch(() => {});
+};
+
+/** A refusal goes to the viewer who asked, not into the shared transcript. */
+const tell = (ws: Bun.ServerWebSocket<unknown>, text: string): void => {
+  ws.send(JSON.stringify({ type: "event", at: Date.now(), kind: "error", text }));
+};
+
+const JSON_RESULT = (value: unknown) => JSON.stringify(value);
+
+// The session has a beginning and an end; the greeting is deterministic so the
+// first impression costs one TTS call, not a model turn.
+type SessionState = "intro" | "live" | "ended";
+let sessionState: SessionState = "intro";
+
+// Records this demo created, so End can hand the shared CRM back as it found it.
+const created = new Map<string, string>();
+// End cleans up in the background; a new start waits for it to finish.
+let resetting: Promise<void> | null = null;
+
+/** Start or restart: a fresh conversation, and the agent speaks first. */
+async function startSession(): Promise<void> {
+  if (sessionState === "live") return;
+  if (resetting) await resetting;
+  // A new demo speaks: a muted voice left over from the last one would look
+  // like a broken greeting.
+  speechMuted = false;
+  suggestSerial += 1;
+  broadcast(JSON.stringify({ type: "mute", on: false }));
+  gate.close();
+  conversation = freshConversation();
+  created.clear();
+  events = [];
+  sessionState = "live";
+  broadcast(history());
+  broadcast(JSON.stringify({ type: "session", state: sessionState }));
+  await emit("agent", currentLanguage().greeting);
+}
+
+/** End: the demo is over, and nothing of it survives into the next start. */
+function endSession(): void {
+  sessionState = "ended";
+  suggestSerial += 1;
+  gate.close();
+  conversation = freshConversation();
+  events = [];
+  broadcast(history());
+  broadcast(JSON.stringify({ type: "session", state: sessionState }));
+  resetting = resetBrowser().finally(() => {
+    resetting = null;
+  });
+}
+
+/**
+ * Leaves the demo as it was: the shared CRM back on Home and every record this
+ * session created removed. End is the user's own click, so this is the yes; the
+ * gate's per-record consent is for the agent, not for closing the demo. A failed
+ * delete is reported and skipped — the visitor is already done, and turning End
+ * into an error page would be worse than one stale record.
+ */
+async function resetBrowser(): Promise<void> {
+  const records = [...created];
+  created.clear();
+  if (!ready || !session) return;
+  const page = session.page;
+  try {
+    for (const [id, url] of records) {
+      const removed = await removeRecord(page, id, url);
+      if (!removed.ok) console.log(`end: ${id} not removed: ${removed.message}`);
+    }
+    await openSection(page, "#Home");
+  } catch (error) {
+    console.log(`end: cleanup stopped: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// The map is read once: it changes only when the crawler runs, and a turn must
+// not pay for a file read. Without it the agent simply cannot navigate.
+const siteMap = loadSiteMap();
+if (siteMap) console.log(`site map: ${Object.keys(siteMap).length} sections`);
+if (!config.voice.enabled) console.log("speech: off (VOICE_SPEECH=off) — no TTS, no STT, nothing billed");
+
+/** Tools over the live page; every refusal is a result the model can read. */
+/**
+ * Turns the app's answer to a save into the tool result, in one place: submit
+ * and the duplicate confirmation must agree on what saved, duplicated and
+ * rejected mean.
+ */
+function saveResult(
+  answer: SaveAnswer,
+  options: { editing: boolean; name?: string; inPlace?: boolean },
+): ToolOutcome {
+  if (answer.outcome === "unchanged") {
+    gate.close();
+    return { ok: true, content: JSON_RESULT({ saved: false, unchanged: true }), log: "nothing changed, nothing saved" };
+  }
+  if (answer.outcome === "validation") {
+    const cells = answer.messages.join(", ") || "unknown field";
+    return { ok: false, content: `validation: the CRM rejected the draft: ${cells}`, log: `validation: ${cells}` };
+  }
+  if (answer.outcome === "duplicate") {
+    gate.markDuplicate();
+    return {
+      ok: false,
+      content: "duplicate: the CRM reports that a similar record may already exist",
+      log: "CRM duplicate prompt",
+    };
+  }
+
+  const id = /\/view\/([A-Za-z0-9]+)/.exec(answer.url)?.[1];
+  if (!id) {
+    // A form that is not a record (Preferences, Administration, any settings
+    // page) saves in place and opens no record; that is success, not a failure.
+    if (!options.inPlace) return { ok: false, content: `no-record: save did not open a record (still at ${answer.url})` };
+    gate.applied(answer.url);
+    return {
+      ok: true,
+      content: JSON_RESULT({
+        saved: true,
+        page: answer.url,
+        note: "the change was applied in place; read the page again to confirm the value",
+      }),
+      log: "applied the change",
+    };
+  }
+  gate.saved(id, answer.url);
+  // Only a record this session created is ours to delete at End: an edited
+  // record belongs to the demo and was there before.
+  if (!options.editing) created.set(id, answer.url);
+  // The chat says what was saved, not its id: "saved Anna Weber", and for a
+  // nameless draft "saved a contact".
+  const kind = (/\/([A-Za-z]+)\/view\//.exec(answer.url)?.[1] ?? "record").toLowerCase();
+  // An edit draft holds one changed field, not a name; the saved record's own
+  // fields are the honest source there.
+  const name = options.name || recordName(gate.fields);
+  const log = name ? `saved ${name}` : `saved a ${kind}`;
+  return { ok: true, content: JSON_RESULT({ saved: true, id, url: answer.url }), log };
+}
+
+/**
+ * Saves the open form. `submit` and a `click` on its Save button both end up
+ * here, so the gate, the in-place rule and the report can never disagree.
+ */
+async function pressSave(actionId: string): Promise<ToolOutcome> {
+  if (!page) return { ok: false, content: "the browser is still starting", log: "the browser is still starting", as: "error" };
+  // A form that is not a record applies the change its own Save commits;
+  // asking "save?" there is asking the visitor to repeat their own instruction.
+  // A record — a /create or /view/ route, or anything inside an open dialog —
+  // keeps the explicit yes.
+  const inPlace =
+    (await page.locator(".modal:visible").count()) === 0 && !/\/(?:create|view)(?:\/|$)/.test(page.url());
+  if (!gate.canSave() && !inPlace) {
+    return {
+      ok: false,
+      content: "refused: the user has not confirmed this exact draft. Ask for an explicit yes.",
+      log: "save refused: no confirmation for this revision",
+    };
+  }
+  // An edit form keeps the record's `/view/` route; a create form sits on
+  // `/create`. That is enough to tell a saved edit from a new record.
+  const editing = /\/view\/[A-Za-z0-9]+/.test(page.url());
+  const result = await submitAction(page, actionId, { confirmed: true });
+  const saved = result.ok ? await readScreen(page).catch(() => null) : null;
+  const savedName = saved ? recordName(Object.fromEntries(saved.fields.map((field) => [field.name, field.value]))) : "";
+  if (!result.ok) {
+    const broken = result.code === "page-error";
+    return {
+      ok: false,
+      content: `${result.code}: ${result.message}`,
+      log: result.message,
+      ...(broken ? { as: "error" as const } : {}),
+    };
+  }
+  return saveResult(result.value, { editing, name: savedName, inPlace });
+}
+
+async function runTool(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+    if (!ready || !session) {
+      return { ok: false, content: "the browser is still starting", log: "the browser is still starting", as: "error" };
+    }
+    const page = session.page;
+
+    switch (name) {
+      case "navigate": {
+        if (!siteMap) {
+          return { ok: false, content: "no site map: run `bun run crawl` first", log: "no site map", as: "error" };
+        }
+        const asked = typeof args.section === "string" ? args.section : "";
+        // "the contacts page" is how a person says it; the words are matched
+        // when no label fits, and an ambiguous phrase is refused, not guessed.
+        const found = resolveSection(siteMap, asked);
+        if (!found) {
+          return {
+            ok: false,
+            content: `unknown section "${asked}". Known sections: ${sectionLabels(siteMap).join(", ")}`,
+            log: `unknown section "${asked}"`,
+          };
+        }
+        const opened = await openSection(page, found.section.route);
+        if (!opened.ok) {
+          return { ok: false, content: `${opened.code}: ${opened.message}`, log: opened.message, as: "error" };
+        }
+        // Moving away leaves whatever draft was on screen behind; say so instead
+        // of pretending it is still there.
+        const dropped = gate.snapshot().open;
+        if (dropped) gate.close();
+        return {
+          ok: true,
+          content: JSON_RESULT({
+            section: found.section.label,
+            about: found.section.what ?? null,
+            draftDropped: dropped,
+          }),
+          log: `opened ${found.section.label}${dropped ? " (draft dropped)" : ""}`,
+        };
+      }
+      case "readPage": {
+        const read = await readScreen(page);
+        // The map names the section and says what it is for; the DOM says what
+        // is on it. Both go to the model, and neither is guessed.
+        const section = (siteMap && sectionForRoute(siteMap, read.route))?.section ?? null;
+        return {
+          ok: true,
+          content: JSON_RESULT({
+            section: section?.label ?? null,
+            about: section?.what ?? null,
+            ...read,
+            canSave: gate.canSave(),
+          }),
+          log: `read ${section?.label ?? read.route}`,
+        };
+      }
+      case "type": {
+        const fieldId = typeof args.fieldId === "string" ? args.fieldId : "";
+        const value = typeof args.value === "string" ? args.value : "";
+        const result = await typeInto(page, fieldId, value);
+        if (!result.ok) {
+          const broken = result.code === "page-error";
+          return {
+            ok: false,
+            content: `${result.code}: ${result.message}`,
+            log: result.message,
+            ...(broken ? { as: "error" as const } : {}),
+          };
+        }
+        // Typing into a form starts (or revises) the draft, so any earlier "yes"
+        // is void. Typing into a search box is not a draft and must not touch it.
+        if (result.value.onForm) {
+          if (!gate.open) gate.startDraft();
+          gate.set(result.value.field, result.value.value);
+        }
+        return {
+          ok: true,
+          content: JSON_RESULT({ field: result.value.field, value: result.value.value }),
+          log: `${result.value.field} = ${result.value.value}`,
+        };
+      }
+      case "click": {
+        const actionId = typeof args.actionId === "string" ? args.actionId : "";
+        if (gate.duplicateOpen) {
+          const open = await readScreen(page);
+          const action = open.actions.find((candidate) => candidate.id === actionId);
+          if (action?.where === "dialog" && action.role !== "cancel") {
+            return {
+              ok: false,
+              content: "refused: creating a duplicate needs an explicit yes; ask the user, then call confirmDuplicate.",
+              log: "duplicate click refused",
+            };
+          }
+        }
+        // Pressing Save is saving: sending the model back for a second tool call
+        // only cost a step and made the demo look hesitant. The gate below is
+        // the same one `submit` uses, so nothing is bypassed.
+        const look = await readScreen(page).catch(() => null);
+        if (look?.actions.find((action) => action.id === actionId)?.role === "submit") return pressSave(actionId);
+        const result = await clickAction(page, actionId);
+        if (!result.ok) {
+          const broken = result.code === "page-error";
+          return {
+            ok: false,
+            content: `${result.code}: ${result.message}`,
+            log: result.message,
+            ...(broken ? { as: "error" as const } : {}),
+          };
+        }
+        const { label, role, where } = result.value;
+        if (where === "row") {
+          // Another record is a different question; an earlier delete yes is void.
+          gate.clearDelete();
+          return {
+            ok: true,
+            content: JSON_RESULT({ opened: label, url: page.url() }),
+            log: `opened ${label}`,
+          };
+        }
+        if (gate.duplicateOpen) {
+          if (where === "dialog" && role === "cancel") gate.dismissDuplicate();
+          else if (where === "dialog" && role !== "cancel") {
+            return {
+              ok: false,
+              content: "refused: creating a duplicate needs an explicit yes; ask the user, then call confirmDuplicate.",
+              log: "duplicate click refused",
+            };
+          }
+        } else if (role === "cancel" && where === "record") {
+          // Leaving the form by its own Cancel ends the draft.
+          gate.close();
+        }
+        return { ok: true, content: JSON_RESULT({ clicked: label }), log: `clicked ${label}` };
+      }
+      case "submit":
+        return pressSave(typeof args.actionId === "string" ? args.actionId : "");
+      case "lookupSection": {
+        if (!siteMap) {
+          return { ok: false, content: "no site map: run `bun run crawl` first", log: "no site map", as: "error" };
+        }
+        const asked = typeof args.name === "string" ? args.name : "";
+        const exact = findSection(siteMap, asked);
+        const matches = exact ? [exact] : searchSections(siteMap, asked);
+        if (!matches.length) {
+          return {
+            ok: true,
+            content: JSON_RESULT({ found: false, sections: sectionLabels(siteMap) }),
+            log: `no section matches "${asked}"`,
+          };
+        }
+        return {
+          ok: true,
+          content: JSON_RESULT({
+            found: true,
+            sections: matches.map(({ section }) => ({ name: section.label, about: section.what ?? null })),
+          }),
+          log: `looked up ${matches.map(({ section }) => section.label).join(", ")}`,
+        };
+      }
+      case "searchList": {
+        const query = typeof args.query === "string" ? args.query : "";
+        const found = await searchList(page, query);
+        if (!found.ok) {
+          const broken = found.code === "page-error";
+          return { ok: false, content: `${found.code}: ${found.message}`, log: found.message, ...(broken ? { as: "error" as const } : {}) };
+        }
+        const section = (siteMap && sectionForRoute(siteMap, found.value.route))?.section ?? null;
+        return {
+          ok: true,
+          content: JSON_RESULT({ query, section: section?.label ?? null, ...found.value }),
+          log: `searched ${section?.label ?? found.value.route} for "${query}"`,
+        };
+      }
+      case "confirmDuplicate": {
+        if (!gate.canConfirmDuplicate()) {
+          return {
+            ok: false,
+            content: "refused: the user has not agreed to create a duplicate.",
+            log: "duplicate refused: no consent",
+          };
+        }
+        const editing = /\/view\/[A-Za-z0-9]+/.test(page.url());
+        const result = await confirmDialog(page);
+        const saved = result.ok ? await readScreen(page).catch(() => null) : null;
+        const savedName = saved ? recordName(Object.fromEntries(saved.fields.map((field) => [field.name, field.value]))) : "";
+        if (!result.ok) {
+          const broken = result.code === "page-error";
+          return {
+            ok: false,
+            content: `${result.code}: ${result.message}`,
+            log: result.message,
+            ...(broken ? { as: "error" as const } : {}),
+          };
+        }
+        return saveResult(result.value, { editing, name: savedName });
+      }
+      case "remove": {
+        const url = page.url();
+        const id = /\/view\/([A-Za-z0-9]+)/.exec(url)?.[1];
+        if (!id) return { ok: false, content: "nothing is open to remove; open the record first" };
+        if (!gate.canDelete(id)) {
+          return {
+            ok: false,
+            content: "refused: the user has not confirmed deleting this record. Ask, and call remove only after a yes.",
+            log: "remove refused: no confirmation",
+          };
+        }
+
+        const result = await removeRecord(page, id, url);
+        gate.clearDelete();
+        if (!result.ok) {
+          const broken = result.code === "page-error";
+          return {
+            ok: false,
+            content: `${result.code}: ${result.message}`,
+            log: result.message,
+            ...(broken ? { as: "error" as const } : {}),
+          };
+        }
+        created.delete(id);
+        return {
+          ok: true,
+          content: JSON_RESULT({ removed: true, id }),
+          log: `removed ${result.value.label || "the record"}; it is gone from the list`,
+        };
+      }
+      case "verify": {
+        const id = gate.savedId;
+        const url = gate.savedUrl;
+        if (!url) return { ok: false, content: "nothing has been saved in this conversation" };
+        if (!id) {
+          // A form that saves in place has no record to reopen: the honest check
+          // is the page it applied to, read as it is now.
+          const read = await readScreen(page);
+          const shown = read.fields.flatMap((field) => [field.name, field.value]).map((cell) => cell.toLowerCase());
+          const checks = Object.entries(gate.fields)
+            .filter(([, value]) => value.trim())
+            .map(([field, value]) => ({
+              field,
+              expected: value,
+              shown: shown.some((cell) => cell.includes(value.trim().toLowerCase())),
+            }));
+          const missing = checks.filter((check) => !check.shown).map((check) => check.expected);
+          return {
+            ok: true,
+            content: JSON_RESULT({
+              applied: true,
+              page: read.route,
+              checks,
+              missing,
+              ok: missing.length === 0,
+              // A settings page keeps its values on tabs; a missing value is
+              // often one tab away, not a failed save.
+              ...(missing.length ? { note: "if a value is not on this tab, open its tab and read again" } : {}),
+            }),
+            log: missing.length
+              ? `read ${read.route} after the change, not shown: ${missing.join(", ")}`
+              : `read ${read.route} after the change, ${checks.length} value(s) shown`,
+          };
+        }
+
+        const report = await verifySaved(page, url, id, gate.fields);
+        const missing = report.checks.filter((check) => !check.shown).map((check) => check.expected);
+        const name = recordName(gate.fields) || "the record";
+        return {
+          ok: true,
+          content: JSON_RESULT({ ...report, missing }),
+          log: report.ok
+            ? `reopened ${name}, all ${report.checks.length} values shown`
+            : `reopened ${name}, not shown: ${missing.join(", ")}`,
+        };
+      }
+      default:
+        return { ok: false, content: `unknown tool "${name}"` };
+  }
+}
+
+/**
+ * Every call is logged with its arguments, outcome and duration: the chat shows
+ * what happened, but only the console says why a turn spent eight seconds on
+ * one screen.
+ */
+const toolbox: Toolbox = {
+  async run(name, args) {
+    const started = Date.now();
+    const outcome = await runTool(name, args);
+    const brief = Object.entries(args)
+      .map(([key, value]) => `${key}=${typeof value === "string" ? value.slice(0, 40) : JSON.stringify(value)}`)
+      .join(" ");
+    const took = Date.now() - started;
+    console.log(
+      `tool ${name}${brief ? ` ${brief}` : ""} ${outcome.ok ? "ok" : "fail"} ${took}ms${outcome.log ? ` "${outcome.log.slice(0, 90)}"` : ""}`,
+    );
+    return outcome;
+  },
+};
+
+// Suggestions describe the screen after a turn; a newer turn or End makes an
+// older request stale, so each one carries a serial.
+let suggestSerial = 0;
+
+/** Asks the small model for three next lines and sends them to every viewer. */
+async function publishSuggestions(): Promise<void> {
+  const { apiKey, baseUrl, suggestModel } = config.voice;
+  if (!apiKey || !ready || !session || sessionState !== "live") return;
+  const serial = ++suggestSerial;
+  const started = Date.now();
+  try {
+    const screen = await readScreen(session.page);
+    const lastLine = (kind: EventKind) => [...events].reverse().find((event) => event.kind === kind)?.text ?? "";
+    const known = siteMap ? sectionForRoute(siteMap, screen.route) : null;
+    const chips = await suggestChips(
+      {
+        screen,
+        section: known?.section.label ?? "",
+        exchange: { user: lastLine("user"), agent: lastLine("agent") },
+        language: currentLanguage().name,
+      },
+      { apiKey, baseUrl, model: suggestModel },
+    );
+    if (serial !== suggestSerial || sessionState !== "live") return;
+    // An empty list clears the strip: chips from the previous screen would
+    // describe a page the visitor is no longer on.
+    broadcast(JSON.stringify({ type: "suggest", chips }));
+    console.log(
+      chips.length
+        ? `suggest ${Date.now() - started}ms ${chips.length} chips "${chips[0]}"`
+        : `suggest ${Date.now() - started}ms: nothing usable for ${screen.kind} ${screen.route}`,
+    );
+  } catch (error) {
+    // Stale chips are worse than none: they would describe the screen the
+    // visitor just left. Clearing is the honest answer to a failed call.
+    console.log(`suggest failed: ${error instanceof Error ? error.message : String(error)}`);
+    if (serial === suggestSerial && sessionState === "live") broadcast(JSON.stringify({ type: "suggest", chips: [] }));
+  }
+}
+
+/** One spoken or typed user line: transcript, gate, then the model loop. */
+async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): Promise<void> {
+  const clean = text.trim().slice(0, 500);
+  if (!clean) return;
+  if (sessionState !== "live") return tell(ws, "the demo is not running — press Start");
+
+  // The line is shown even when the turn is refused: a chat that silently
+  // swallows what was said reads as broken.
+  await emit("user", clean);
+
+  const id = connectionIds.get(ws);
+  if (id === undefined) return;
+  const now = Date.now();
+  const holder = lease.holder(now);
+  if (holder !== null && holder !== id) return tell(ws, "another visitor is driving this browser");
+
+  if (!llm) return tell(ws, "agent off: OPENROUTER_API_KEY is not set");
+  if (turnBusy) return tell(ws, "still working on the previous line");
+  if (!daily.allow(dayKey(now))) return tell(ws, "the demo's voice budget for today is used up");
+  if (!budget.allow(now)) return tell(ws, "too many turns in a minute; wait a moment");
+
+  lease.claim(id, now);
+
+  turnBusy = true;
+  const started = Date.now();
+  const agentLinesBefore = agentLines;
+  broadcast(JSON.stringify({ type: "turn", busy: true }));
+  try {
+    // The gate decides whether a yes counts; the model only decides what to do.
+    if (isYes(clean)) {
+      // One yes answers one question. If a draft is open, this yes is about
+      // saving it — arming deletion from it would let a single "yes" also
+      // authorise removing the record underneath.
+      const aboutDraft = gate.open;
+      gate.confirm();
+      // A yes with no draft open, while a record is on screen, is the only thing
+      // that authorises deleting that record; another record or a navigation
+      // voids it.
+      const recordId = session ? /\/view\/([A-Za-z0-9]+)/.exec(session.page.url())?.[1] : undefined;
+      if (!aboutDraft && recordId) gate.armDelete(recordId);
+    } else if (isNo(clean)) gate.withdraw();
+    const summary = await runTurn({ llm, toolbox, messages: conversation, text: clean, say: emit });
+    daily.take(dayKey());
+    saveUsage();
+    console.log(
+      `turn ${Date.now() - started}ms llm $${summary.cost.toFixed(5)} left today ${daily.left} "${clean.slice(0, 60)}"`,
+    );
+  } catch (error) {
+    await emit("error", `agent failed: ${error instanceof Error ? error.message : String(error)}`);
+    console.log(`turn failed ${Date.now() - started}ms "${clean.slice(0, 60)}"`);
+  } finally {
+    turnBusy = false;
+    broadcast(JSON.stringify({ type: "turn", busy: false }));
+    // A turn that ended without an answer line (a failure) still refreshed the
+    // screen; one that spoke already asked while speaking.
+    if (agentLines === agentLinesBefore) void publishSuggestions();
+  }
+}
+
 let server: { stop: () => void };
 try {
   server = Bun.serve<{ path: string }>({
@@ -192,6 +1005,19 @@ try {
         const helper = Bun.file(`${import.meta.dir}/public/encoder.html`);
         return new Response(helper, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
+
+      if (pathname.startsWith("/assets/")) {
+        // Fonts, served from this repo: a review must not depend on a font
+        // service answering. Flat names with one known extension, so a crafted
+        // path cannot climb out of public/.
+        const name = pathname.slice("/assets/".length);
+        if (!/^[a-z0-9][a-z0-9-]*\.woff2$/.test(name)) return new Response("not found", { status: 404 });
+        const font = Bun.file(`${import.meta.dir}/public/assets/${name}`);
+        if (!(await font.exists())) return new Response("not found", { status: 404 });
+        return new Response(font, {
+          headers: { "content-type": "font/woff2", "cache-control": "public, max-age=86400" },
+        });
+      }
       const file = Bun.file(`${import.meta.dir}/public/index.html`);
       return new Response(file, { headers: { "content-type": "text/html; charset=utf-8" } });
     },
@@ -218,7 +1044,24 @@ try {
           return;
         }
         clients.add(ws);
-        ws.send(JSON.stringify({ type: "hello", viewport: VIEWPORT, ready }));
+        connectionSeq += 1;
+        connectionIds.set(ws, connectionSeq);
+        ws.send(
+          JSON.stringify({
+            type: "hello",
+            viewport: VIEWPORT,
+            ready,
+            voice: Boolean(config.voice.apiKey),
+            busy: turnBusy,
+            session: sessionState,
+            muted: speechMuted,
+            language: languageCode,
+            languages: LANGUAGES.map(({ code, label, ui }) => ({ code, label, ui })),
+            openers: currentLanguage().openers,
+          }),
+        );
+        // The conversation so far, so a late viewer is not shown an empty chat.
+        ws.send(history());
         // Told before any chunk arrives: the decoder has to exist first.
         ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
         // Without the helper tab nothing will ever arrive; say so instead of
@@ -245,18 +1088,77 @@ try {
           relayUnit(chunk);
           return;
         }
-        if (!ready) return;
-        let message: MouseMessage | KeyMessage | HighlightMessage | PingMessage | KeyframeMessage;
+        let message:
+          | MouseMessage
+          | KeyMessage
+          | HighlightMessage
+          | PingMessage
+          | KeyframeMessage
+          | SpokenMessage
+          | UtteranceMessage
+          | TextMessage
+          | StartMessage
+          | EndMessage
+          | MuteMessage
+          | LanguageMessage;
         try {
           message = JSON.parse(String(raw));
         } catch {
           return;
         }
 
+        // The session boundary comes before anything else: Start opens a fresh
+        // demo, End closes it, and neither depends on the browser being ready.
+        if (message.type === "start") {
+          void startSession();
+          return;
+        }
+
+        if (message.type === "end") {
+          endSession();
+          return;
+        }
+
+        if (message.type === "mute") {
+          speechMuted = Boolean(message.on);
+          broadcast(JSON.stringify({ type: "mute", on: speechMuted }));
+          return;
+        }
+
+        // A language change applies to the session, including the instruction
+        // the model already carries: the next reply is written in the new one.
+        if (message.type === "language") {
+          applyLanguage(message.code);
+          return;
+        }
+
+        if (message.type === "utterance") {
+          void handleUtterance(ws, message);
+          return;
+        }
+
+        if (message.type === "text") {
+          const text = typeof message.text === "string" ? message.text.trim().slice(0, 500) : "";
+          if (text) void handleUserTurn(ws, text);
+          return;
+        }
+
+        if (!ready) return;
+
         if (message.type === "keyframe") {
           // The viewer lost its decoder and needs a fresh starting point.
           ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
-          requestKeyframeSoon();
+          reseedForViewer();
+          return;
+        }
+
+        if (message.type === "spoken") {
+          // The viewer finished a line; the run may continue.
+          const resolve = speechWaiters.get(message.id);
+          if (resolve) {
+            speechWaiters.delete(message.id);
+            resolve();
+          }
           return;
         }
 
@@ -297,10 +1199,21 @@ try {
       close(ws) {
         if (ws === encoder) {
           encoder = null;
-          console.log("encoder page closed, reopening");
-          void reopenEncoder();
+          if (recovering) console.log("encoder tab went down with the browser");
+          else {
+            console.log("encoder page closed, reopening");
+            void reopenEncoder();
+          }
         }
         clients.delete(ws);
+        const id = connectionIds.get(ws);
+        if (id !== undefined) lease.release(id);
+        // Nobody is left to report playback: let the run continue instead of
+        // waiting out the ack timeout.
+        if (!clients.size) {
+          for (const resolve of speechWaiters.values()) resolve();
+          speechWaiters.clear();
+        }
       },
     },
   });
@@ -328,6 +1241,13 @@ type HighlightMessage = { type: "highlight"; name: string };
 // with the server's own clock.
 type PingMessage = { type: "ping"; t: number };
 type KeyframeMessage = { type: "keyframe" };
+type SpokenMessage = { type: "spoken"; id: number };
+type UtteranceMessage = { type: "utterance"; mime: string; data: string };
+type TextMessage = { type: "text"; text: string };
+type StartMessage = { type: "start" };
+type EndMessage = { type: "end" };
+type MuteMessage = { type: "mute"; on: boolean };
+type LanguageMessage = { type: "language"; code: string };
 
 // Input arrives as a burst (down + up in the same millisecond), and Playwright
 // cannot reorder a promise we never awaited: without a queue a click can reach
@@ -537,9 +1457,21 @@ function withStamp(jpeg: Buffer): Buffer {
  */
 async function init(): Promise<void> {
   const started = Date.now();
+  await loadUsage();
   session = await openSession();
   page = session.page;
   console.log(`launched in ${Date.now() - started}ms`);
+
+  // Chromium is a separate process and it dies on its own terms. Watching it
+  // here is the only way the card can say something instead of freezing.
+  session.context.on("close", () => {
+    if (shuttingDown || recovering) return;
+    void recoverBrowser("the browser closed");
+  });
+  page.on("crash", () => {
+    if (shuttingDown || recovering) return;
+    void recoverBrowser("the page crashed");
+  });
 
   // The card must show what the page shows, and the page must not invent an
   // elastic edge the visitor did not ask for: headless Chromium's own pull is a
@@ -671,6 +1603,41 @@ async function init(): Promise<void> {
 }
 
 /**
+ * Relaunches Chromium once after a crash and tells the viewers what happened.
+ * Nothing else in the server knows how to bring the browser back; without this
+ * every action would sit in a Playwright timeout on a dead page.
+ */
+async function recoverBrowser(reason: string): Promise<void> {
+  if (recovering || shuttingDown) return;
+  recovering = true;
+  ready = false;
+  console.log(`browser lost: ${reason}; restarting`);
+  broadcast(JSON.stringify({ type: "status", message: `${reason} — restarting the browser` }));
+  await session?.close().catch(() => {});
+  session = null;
+  page = null;
+  cdp = null;
+  encoder = null;
+  turnBusy = false;
+  gate.close();
+  conversation = freshConversation();
+  events = [];
+  broadcast(history());
+  // The profile lock is released asynchronously; launching too early fails.
+  await Bun.sleep(1500);
+  try {
+    await init();
+  } catch (error) {
+    ready = false;
+    const message = error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
+    console.error(`browser restart failed: ${message}`);
+    broadcast(JSON.stringify({ type: "status", message: "the browser could not be restarted; reload the page" }));
+  } finally {
+    recovering = false;
+  }
+}
+
+/**
  * Rolling stats. FPS is counted per second, input→frame keeps the last 200
  * samples, CPU is this process only (Chromium is a separate one) and is
  * reported so the server does not flatter itself.
@@ -707,6 +1674,10 @@ setInterval(() => {
  */
 async function keepSession(): Promise<void> {
   if (!page || !ready) return;
+  if (page.isClosed()) {
+    void recoverBrowser("the page is closed");
+    return;
+  }
   const login = page.getByRole("button", { name: /^login$/i });
   const dropped = (await login.count().catch(() => 0)) > 0;
   if (!dropped) return;

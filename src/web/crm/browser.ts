@@ -11,7 +11,7 @@ export const CRM_URL = config.crm.url;
 
 // The demo picks a UI language from the browser locale, and some of those flip
 // the whole app to RTL. Pin English so the surface is always the same one.
-const APP_URL = `${CRM_URL.replace(/\/$/, "")}/?l=en_US`;
+export const APP_URL = `${CRM_URL.replace(/\/$/, "")}/?l=en_US`;
 
 // Pinned so screen coordinates and CDP frames share one scale; resizing the
 // real window must not move the mapping.
@@ -26,16 +26,17 @@ export type Session = {
 /**
  * Opens the one browser tab this app talks to. Local Chromium with a persistent
  * profile by default; BROWSER_CDP_URL switches to a remote browser without
- * touching anything downstream.
+ * touching anything downstream. Scripts pass their own profile so they can run
+ * while the demo server holds the default one.
  */
-export async function openSession(): Promise<Session> {
+export async function openSession(profile = config.crm.profile): Promise<Session> {
   // Headless by default: the reviewer watches the streamed card, and a second
   // window on screen is just a distraction.
   const { cdpUrl, headful } = config.crm;
 
   const context = cdpUrl
     ? (await chromium.connectOverCDP(cdpUrl)).contexts()[0]!
-    : await chromium.launchPersistentContext(config.crm.profile, {
+    : await chromium.launchPersistentContext(profile, {
         headless: !headful,
         viewport: { ...VIEWPORT },
         deviceScaleFactor: 1,
@@ -79,6 +80,14 @@ export async function ensureLoggedIn(page: Page): Promise<void> {
   console.log(`demo page in ${Date.now() - loadedAt}ms`);
 
   const login = page.getByRole("button", { name: /^login$/i });
+  // The login screen appears after the app's own boot, so asking "is the button
+  // there?" right after domcontentloaded is a race. Wait for whichever of the
+  // two states this session is in: the password field or the app shell.
+  await page
+    .locator("#field-password input, #navbar")
+    .first()
+    .waitFor({ state: "attached", timeout: 30_000 })
+    .catch(() => {});
   if (await login.count()) {
     // The demo fills the password from its own script; a non-empty field is the
     // cheapest proof that the submit handler is bound, and clicking earlier is

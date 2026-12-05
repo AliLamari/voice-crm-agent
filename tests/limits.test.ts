@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { DriverLease } from "../src/core/lease";
 import { TurnBudget } from "../src/core/limits";
-import { DailyTurns } from "../src/core/spend";
+import { DailyCounter } from "../src/core/spend";
 
 describe("TurnBudget", () => {
   test("refuses after the per-minute window fills", () => {
@@ -70,9 +70,9 @@ describe("DriverLease", () => {
   });
 });
 
-describe("DailyTurns", () => {
+describe("DailyCounter", () => {
   test("counts up to the cap and then refuses", () => {
-    const daily = new DailyTurns(2);
+    const daily = new DailyCounter(2);
     expect(daily.allow("2026-12-03")).toBe(true);
     daily.take("2026-12-03");
     daily.take("2026-12-03");
@@ -81,22 +81,40 @@ describe("DailyTurns", () => {
   });
 
   test("a new day resets the count", () => {
-    const daily = new DailyTurns(1);
+    const daily = new DailyCounter(1);
     daily.take("2026-12-03");
     expect(daily.allow("2026-12-03")).toBe(false);
     expect(daily.allow("2026-12-04")).toBe(true);
   });
 
   test("restoring yesterday's record is ignored", () => {
-    const daily = new DailyTurns(5);
+    const daily = new DailyCounter(5);
     daily.restore("2026-12-02", 5, "2026-12-03");
     expect(daily.allow("2026-12-03")).toBe(true);
   });
 
   test("restoring today's record keeps the count", () => {
-    const daily = new DailyTurns(5);
+    const daily = new DailyCounter(5);
     daily.restore("2026-12-03", 5, "2026-12-03");
     expect(daily.allow("2026-12-03")).toBe(false);
     expect(daily.serialize()).toEqual({ day: "2026-12-03", used: 5 });
+  });
+
+  test("it charges units, not only turns: a line costs its characters", () => {
+    const chars = new DailyCounter(200);
+    chars.take("2026-12-03", 120);
+    expect(chars.left).toBe(80);
+    expect(chars.allow("2026-12-03")).toBe(true);
+    chars.take("2026-12-03", 80);
+    expect(chars.left).toBe(0);
+    expect(chars.allow("2026-12-03")).toBe(false);
+  });
+
+  test("a character budget comes back on the next day without a restart", () => {
+    const chars = new DailyCounter(100);
+    chars.take("2026-12-03", 100);
+    expect(chars.allow("2026-12-03")).toBe(false);
+    expect(chars.allow("2026-12-04")).toBe(true);
+    expect(chars.left).toBe(100);
   });
 });

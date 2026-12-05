@@ -3,21 +3,52 @@
   <head>
     <meta charset="utf-8" />
     <title>CRM</title>
+    <!-- Two typefaces, one palette: Inter Tight for words, JetBrains Mono for
+         numbers and states. Both are OFL and ship in public/assets, so the page
+         never waits on a font service (or breaks when it is unreachable). -->
     <style>
+      @font-face {
+        font-family: "Inter Tight";
+        font-style: normal;
+        font-weight: 400 800;
+        font-display: swap;
+        src: url("/assets/inter-tight.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("/assets/jetbrains-mono.woff2") format("woff2");
+      }
       :root {
         color-scheme: dark;
-        --bg: #0b0d10;
-        --line: #232a33;
-        --ink: #e6edf3;
-        --muted: #8b98a7;
-        --accent: #6ee7b7;
+        /* Neutral shell; the only colour is meaning: live, recovering, gone. */
+        --paper: #141516;
+        --card: #1b1c1e;
+        --bubble: #24262a;
+        --bubble-you: #2b3a33;
+        --ink: #f6f3ee;
+        --ink-2: #c9c2b8;
+        --ink-3: #a09990;
+        --rule: #3a3d40;
+        --rule-soft: #2c2f31;
+        --live: #2fa86b;
+        --warn: #d9a24a;
+        --down: #d2544a;
+        --sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+        --r-sm: 8px;
+        --r-md: 14px;
+        --r-lg: 20px;
+        --pill: 999px;
       }
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; }
       body {
-        background: var(--bg);
+        background: var(--paper);
         color: var(--ink);
-        font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font: 13px/1.4 var(--sans);
         display: flex;
         flex-direction: column;
         /* The card is the only thing allowed to scroll; a page-level scroll here
@@ -26,82 +57,650 @@
         overscroll-behavior: none;
       }
       header {
+        flex: none;
         display: flex;
         align-items: center;
-        gap: 16px;
-        height: 32px;
-        padding: 0 12px;
-        border-bottom: 1px solid var(--line);
-        color: var(--muted);
+        gap: 12px;
+        height: 60px;
+        padding: 0 24px;
       }
-      header .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-      header .dot.live { animation: pulse 1.6s ease-in-out infinite; }
+      .wordmark { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+      .wordmark span { margin: 0 6px; font-weight: 400; color: var(--ink-3); }
+      /* One pill for the stream's state. The words come from the server; the dot
+         only repeats them, so a dead stream cannot look alive. */
+      .status {
+        margin-left: auto;
+        min-width: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px 5px 10px;
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--pill);
+        font-size: 11px;
+        color: var(--ink-2);
+      }
+      .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
+      .dot.live { background: var(--live); animation: pulse 1.6s ease-in-out infinite; }
+      .dot.warn { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
+      .dot.down { background: var(--down); }
       @keyframes pulse { 50% { opacity: 0.35; } }
-      @media (prefers-reduced-motion: reduce) { header .dot.live { animation: none; } }
-      header .stats { margin-left: auto; }
-      main { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+      @media (prefers-reduced-motion: reduce) { .dot, .typing i { animation: none; } }
+      .state { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+      /* The demo speaks a chosen language, never a guessed one. */
+      .lang { position: relative; display: inline-flex; align-items: center; }
+      .lang select {
+        appearance: none;
+        -webkit-appearance: none;
+        padding: 5px 24px 5px 10px;
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--pill);
+        background: transparent;
+        color: var(--ink-2);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .lang select:hover { color: var(--ink); border-color: var(--rule); }
+      .lang select:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+      .lang::after {
+        content: "▾";
+        position: absolute;
+        right: 9px;
+        font-size: 9px;
+        color: var(--ink-3);
+        pointer-events: none;
+      }
+
+      /* The page is a chat: the product on the left, the conversation on the
+         right, both rounded and equally tall. */
+      main {
+        flex: 1;
+        min-height: 0;
+        padding: 0 24px 24px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(340px, 29vw, 440px);
+        gap: 20px;
+      }
+      .stage-wrap {
+        min-width: 0;
+        min-height: 0;
+        container-type: size;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
       .stage {
         position: relative;
-        /* Fits the card inside the available box on both axes: width comes from
-           the height budget, and min() keeps it inside the viewport width. */
-        width: min(100%, calc((100dvh - 33px) * 1.6));
+        width: min(100cqw, calc(100cqh * 1.6));
         aspect-ratio: 16 / 10;
+        background: var(--card);
+        border: 1px solid rgb(255 255 255 / 0.08);
+        border-radius: var(--r-lg);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 60px -20px rgb(0 0 0 / 0.85);
+        overflow: hidden;
         overscroll-behavior: contain;
       }
-      canvas { display: block; width: 100%; height: 100%; background: #000; cursor: default; }
-      canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      canvas { display: block; width: 100%; height: 100%; background: #fff; cursor: default; }
+      canvas:focus-visible { outline: 2px solid var(--warn); outline-offset: -2px; }
       .overlay { position: absolute; inset: 0; pointer-events: none; }
-      .hint {
-        position: absolute;
-        inset: auto 0 12px;
-        text-align: center;
-        color: var(--muted);
-        font-size: 12px;
-        transition: opacity 300ms ease;
+
+      .chat {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--card);
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--r-lg);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 18px 44px -16px rgb(0 0 0 / 0.75);
+        overflow: hidden;
       }
-      .drop { opacity: 0.25; }
+      .chat-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        /* Room for the outline to swell without meeting the card's corner. */
+        padding: 15px 16px 14px;
+        border-bottom: 1px solid var(--rule-soft);
+      }
+      /* A voice mark, not an initial: the head should say what the panel is,
+         and the line under it says what it is doing right now. */
+      .avatar-wrap {
+        position: relative;
+        flex: none;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+      }
+      /* Waves leave the avatar while it speaks: one ring is born every few
+         hundred milliseconds, travels out and fades. Nothing is drawn at rest,
+         so the calm state is just the mark itself. */
+      .ripple {
+        --peak: 0.75;
+        position: absolute;
+        width: 34px;
+        height: 34px;
+        border: 1.2px solid var(--live);
+        border-radius: 50%;
+        opacity: 0;
+        pointer-events: none;
+      }
+      /* Every other ring is softer and dimmer, so the waves have depth instead
+         of looking like a stack of identical hoops. */
+      .ripple.soft { --peak: 0.34; filter: blur(0.7px); }
+      .ripple.go { animation: ripple-out 1.2s cubic-bezier(0.18, 0.62, 0.3, 1) forwards; }
+      @media (prefers-reduced-motion: reduce) {
+        .ripple { display: none; }
+        .chip, .chip.skeleton { animation: none; }
+        .chip.skeleton::after { animation: none; opacity: 0; }
+      }
+      @keyframes ripple-out {
+        0% { transform: scale(0.98); opacity: var(--peak); }
+        60% { opacity: calc(var(--peak) * 0.34); }
+        100% { transform: scale(1.42); opacity: 0; }
+      }
+      /* A calm ring that is always there: the quiet state of the same idea. */
+      .avatar-wrap::after {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        border: 1px solid rgb(47 168 107 / 0.16);
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      /* A soft glow behind the outline: barely there at rest, warm while it speaks. */
+      .halo {
+        position: absolute;
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgb(47 168 107 / 0.4), rgb(47 168 107 / 0) 70%);
+        opacity: calc(0.1 + var(--level, 0) * 0.45);
+        transform: scale(calc(0.9 + var(--level, 0) * 0.35));
+        pointer-events: none;
+      }
+      .avatar {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: rgb(47 168 107 / 0.13);
+        border: 1px solid rgb(47 168 107 / 0.3);
+        color: var(--live);
+        cursor: pointer;
+        transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+        /* The mark breathes with the voice, a little. */
+        transform: scale(calc(1 + var(--level, 0) * 0.05));
+      }
+      .avatar svg { width: 16px; height: 16px; }
+      .avatar:hover { border-color: var(--live); }
+      .avatar:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+      .avatar .icon-muted { display: none; }
+      .avatar[aria-pressed="true"] {
+        color: var(--ink-3);
+        border-color: var(--rule-soft);
+        background: rgb(255 255 255 / 0.04);
+      }
+      .avatar[aria-pressed="true"] .icon-voice { display: none; }
+      .avatar[aria-pressed="true"] .icon-muted { display: block; }
+      .who { min-width: 0; }
+      .chat-head h1 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+      /* The line states what the panel is doing; the dot repeats it in colour,
+         so a glance is enough even when the words are trimmed. */
+      .state-line { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+      .chat-head p {
+        margin: 0;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--ink-3);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: color 200ms ease;
+      }
+      .chat-head p.active { color: var(--ink-2); }
+
+      .feed {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      /* Three openers, kept above the composer until the visitor says
+         something: a blank panel should offer a first line, not wait for one. */
+      /* One row, always: the strip never takes height from the conversation.
+         Overflow scrolls sideways, with a fade at whichever edge has more. */
+      .chips {
+        --fade-l: 0px;
+        --fade-r: 0px;
+        flex: none;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 6px;
+        padding: 0 14px 6px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(
+          90deg,
+          transparent 0,
+          #000 var(--fade-l),
+          #000 calc(100% - var(--fade-r)),
+          transparent 100%
+        );
+      }
+      .chips::-webkit-scrollbar { display: none; }
+      .chips.less { --fade-l: 18px; }
+      .chips.more { --fade-r: 18px; }
+      /* Centred while everything fits; auto margins collapse to zero when the
+         row overflows, so the first chip is never clipped out of reach. */
+      .chips .chip:first-child { margin-left: auto; }
+      .chips .chip:last-child { margin-right: auto; }
+      .chips[hidden] { display: none; }
+      /* While the next set is being written, the strip shows empty pills of the
+         same size, shimmering: no stale words, no jump in height. */
+      .chips.loading { pointer-events: none; }
+      .chip.skeleton {
+        position: relative;
+        height: 29px;
+        padding: 0;
+        overflow: hidden;
+        border-color: var(--rule-soft);
+        background: rgb(255 255 255 / 0.045);
+        cursor: default;
+        animation: none;
+      }
+      /* The shine is a transform, not a moving background: it is composited on
+         its own layer, so it stays smooth while the page is decoding video. */
+      .chip.skeleton::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 55%;
+        background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.13), transparent);
+        transform: translateX(-110%);
+        animation: chip-shimmer 1.05s linear infinite;
+        will-change: transform;
+      }
+      @keyframes chip-shimmer {
+        from { transform: translateX(-110%); }
+        to { transform: translateX(300%); }
+      }
+      .chip {
+        font: inherit;
+        font-size: 11.5px;
+        text-align: left;
+        color: var(--ink-2);
+        background: transparent;
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--pill);
+        padding: 6px 11px;
+        white-space: nowrap;
+        flex: 0 0 auto;
+        cursor: pointer;
+      }
+      .chip:hover { border-color: var(--rule); color: var(--ink); background: rgb(255 255 255 / 0.03); }
+      .chip:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+      /* New lines arrive with a short rise; the strip never jumps in silently. */
+      .chip { animation: chip-in 200ms ease-out both; }
+      @keyframes chip-in { from { opacity: 0; transform: translateY(3px); } }
+
+      .msg {
+        max-width: 88%;
+        padding: 10px 14px;
+        border-radius: var(--r-md);
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+      .msg.agent { align-self: flex-start; background: var(--bubble); border-bottom-left-radius: 6px; }
+      .msg.user { align-self: flex-end; background: var(--bubble-you); border-bottom-right-radius: 6px; }
+      /* A step ran and reported: quiet, monospaced, no bubble. */
+      .step { align-self: flex-start; display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+      .step::before { content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--rule); }
+      .step.error { color: var(--warn); }
+      .step.error::before { background: var(--warn); }
+
+      .typing { align-self: flex-start; display: flex; gap: 4px; padding: 13px 14px; background: var(--bubble); border-radius: var(--r-md); border-bottom-left-radius: 6px; }
+      .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s infinite; }
+      .typing i:nth-child(2) { animation-delay: 0.15s; }
+      .typing i:nth-child(3) { animation-delay: 0.3s; }
+      @keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+
+      .composer { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--rule-soft); }
+      .composer[hidden] { display: none; }
+      /* The input takes every pixel the controls do not, so End sits at the
+         card's right edge instead of floating in the middle. */
+      .field { flex: 1 1 auto; }
+      .end {
+        flex: none;
+        font: inherit;
+        font-size: 12px;
+        padding: 9px 18px;
+        border: 1px solid var(--rule);
+        border-radius: var(--pill);
+        background: transparent;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .end:hover { background: var(--rule-soft); }
+      .end:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+      /* Pause is a state, so it reads as one: quiet while running, amber
+         while the whole conversation is on hold. */
+      .ghost {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--rule-soft);
+        border-radius: 50%;
+        background: var(--card);
+        color: var(--ink-2);
+        cursor: pointer;
+        transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+      }
+      .ghost svg { width: 20px; height: 20px; fill: currentColor; }
+      .ghost .icon-play { display: none; }
+      .ghost[aria-pressed="true"] .icon-pause { display: none; }
+      .ghost[aria-pressed="true"] .icon-play { display: block; }
+      .ghost:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--ink); border-color: var(--rule); background: var(--rule-soft); }
+      .ghost[aria-pressed="true"] {
+        color: var(--warn);
+        border-color: rgb(217 162 74 / 0.55);
+        background: rgb(217 162 74 / 0.12);
+      }
+      .ghost:disabled { opacity: 0.45; cursor: default; }
+      .ghost:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+      /* The end of the demo replaces the conversation, as in the reference. */
+      .done {
+        position: absolute;
+        inset: 61px 0 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 24px;
+        background: var(--card);
+        text-align: center;
+      }
+      .done[hidden] { display: none; }
+      .done h2 { margin: 0; font-size: 17px; font-weight: 600; }
+      .done p { margin: 0 0 12px; font-size: 12px; color: var(--ink-3); }
+
+      .primary {
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 10px 22px;
+        border: 0;
+        border-radius: var(--pill);
+        background: var(--live);
+        color: #0d1a13;
+        cursor: pointer;
+      }
+      .primary:hover { filter: brightness(1.08); }
+      .primary:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+      /* The first click is the only one the browser demands: it unlocks audio
+         and asks for the microphone. Everything after it is hands-free. */
+      .intro {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: rgb(20 21 22 / 0.72);
+        backdrop-filter: blur(6px);
+      }
+      .intro[hidden] { display: none; }
+      .intro-card {
+        max-width: 430px;
+        padding: 26px 26px 20px;
+        background: var(--card);
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--r-lg);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 30px 70px -24px rgb(0 0 0 / 0.9);
+      }
+      .intro-card h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+      .intro-card p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+      .intro-card .fine { margin: 16px 0 0; font-size: 11px; color: var(--ink-3); }
+      .pick {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 0 14px;
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+      .pick .lang select { min-width: 160px; font-size: 12px; color: var(--ink); }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 5px 5px 16px;
+        background: var(--paper);
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--pill);
+      }
+      .field:focus-within { border-color: var(--rule); }
+      .say {
+        flex: 1;
+        min-width: 0;
+        font: inherit;
+        font-size: 13px;
+        padding: 8px 0;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        outline: none;
+      }
+      .say::placeholder { color: var(--ink-3); }
+      .say:disabled { color: var(--ink-3); }
+      .mic {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--rule);
+        border-radius: 50%;
+        background: var(--card);
+        color: var(--ink-2);
+        cursor: pointer;
+        transition: color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+      }
+      .mic svg { width: 15px; height: 15px; }
+      .mic:hover:not(:disabled) { color: var(--ink); }
+      .mic.on { border-color: var(--live); color: var(--live); box-shadow: 0 0 0 3px rgb(47 168 107 / 0.14); }
+      .mic.hearing { border-color: var(--warn); color: var(--warn); box-shadow: 0 0 0 3px rgb(217 162 74 / 0.16); }
+      .mic:disabled { opacity: 0.45; cursor: default; }
+      .mic:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+      /* Below a laptop width the chat moves under the product; both keep their
+         own proportions instead of squeezing into stamps. */
+      @media (max-width: 980px) {
+        main { display: flex; flex-direction: column; gap: 16px; padding: 0 16px 16px; overflow-y: auto; }
+        /* Size containment would collapse the wrapper in block flow. */
+        .stage-wrap { display: block; flex: none; container-type: normal; }
+        .stage { width: 100%; }
+        .chat { flex: none; height: min(72vh, 640px); }
+      }
     </style>
   </head>
   <body>
     <header>
-      <span class="dot live" id="dot"></span>
-      <span id="state">connecting…</span>
-      <span class="stats" id="stats">fps — · input→frame —</span>
+      <div class="wordmark">EspoCRM <span>·</span> voice agent</div>
+      <div class="status" id="status">
+        <span class="dot" id="dot"></span>
+        <span class="state" id="state">connecting…</span>
+      </div>
+      <span class="lang"><select id="language" aria-label="Language"></select></span>
     </header>
     <main>
-      <div class="stage">
-        <canvas id="screen" tabindex="0" aria-label="Live CRM view"></canvas>
-        <svg class="overlay" id="overlay"></svg>
+      <div class="stage-wrap">
+        <section class="stage">
+          <canvas id="screen" tabindex="0" aria-label="Live CRM view"></canvas>
+          <svg class="overlay" id="overlay"></svg>
+        </section>
       </div>
-      <p class="hint" id="hint">click to focus · type · scroll</p>
+      <aside class="chat" aria-label="Conversation">
+        <div class="chat-head">
+          <span class="avatar-wrap" id="avatar-wrap">
+            <span class="halo"></span>
+            <span class="ripple"></span>
+            <span class="ripple soft"></span>
+            <span class="ripple"></span>
+            <span class="ripple soft"></span>
+            <span class="ripple"></span>
+            <button
+              class="avatar"
+              id="voice"
+              type="button"
+              aria-pressed="false"
+              aria-label="Mute the assistant's voice"
+              title="Voice on — click to mute"
+            >
+              <svg class="icon-voice" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4z" fill="currentColor" />
+                <path
+                  d="M14.6 9.2a4 4 0 0 1 0 5.6M17.2 6.8a7.5 7.5 0 0 1 0 10.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4z" fill="currentColor" />
+                <path
+                  d="M14.6 9.6l5 4.8M19.6 9.6l-5 4.8"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </span>
+          <div class="who">
+            <h1 id="who-name">Assistant</h1>
+            <div class="state-line">
+              <span class="dot" id="note-dot"></span>
+              <p id="chat-note">ready when you are</p>
+            </div>
+          </div>
+        </div>
+        <div class="feed" id="log" aria-live="polite"></div>
+        <div class="chips" id="suggest"></div>
+        <div class="composer" id="composer">
+          <div class="field">
+            <input class="say" id="say" type="text" placeholder="Ask, or say what to do…" autocomplete="off" />
+            <button class="mic" id="mic" type="button" title="Listening" aria-label="Listening" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
+              </svg>
+            </button>
+          </div>
+          <button
+            class="ghost"
+            id="pause"
+            type="button"
+            aria-pressed="false"
+            aria-label="Pause"
+            title="Pause — stop listening and speaking"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g class="icon-pause"><rect x="6.2" y="4" width="4.6" height="16" rx="1.4" /><rect x="13.2" y="4" width="4.6" height="16" rx="1.4" /></g>
+              <path class="icon-play" d="M7.6 4.2 19.6 12 7.6 19.8Z" />
+            </svg>
+          </button>
+          <button class="end" id="end" type="button" title="End the demo">End</button>
+        </div>
+        <div class="done" id="done" hidden>
+          <h2 id="done-title">Thanks for your time</h2>
+          <p id="done-text">That is the end of the demo.</p>
+          <button class="primary" id="again" type="button">Start again</button>
+        </div>
+      </aside>
     </main>
+
+    <div class="intro" id="intro">
+      <div class="intro-card">
+        <h2 id="intro-title">Talk to the EspoCRM agent</h2>
+        <p id="intro-text">It drives the real app on the left: opens sections, finds records, fills forms, and answers from the live page.</p>
+        <label class="pick">
+          <span id="intro-lang">Language</span>
+          <span class="lang"><select id="language-intro" aria-label="Language"></select></span>
+        </label>
+        <button class="primary" id="start" type="button">Start</button>
+        <p class="fine" id="intro-fine">Your microphone is used for the conversation. Audio is sent to OpenRouter for transcription.</p>
+      </div>
+    </div>
 
     <script>
       const canvas = document.getElementById("screen");
       const overlay = document.getElementById("overlay");
-      const stats = document.getElementById("stats");
+      const dot = document.getElementById("dot");
       const state = document.getElementById("state");
-      const hint = document.getElementById("hint");
+      const status = document.getElementById("status");
+      const micButton = document.getElementById("mic");
+      const sayInput = document.getElementById("say");
+      const log = document.getElementById("log");
+      const chatNote = document.getElementById("chat-note");
+      const noteDot = document.getElementById("note-dot");
+      const voiceButton = document.getElementById("voice");
+      const suggest = document.getElementById("suggest");
+      const languageSelect = document.getElementById("language");
+      const languageIntro = document.getElementById("language-intro");
+      const avatarWrap = document.getElementById("avatar-wrap");
+      const intro = document.getElementById("intro");
+      const startButton = document.getElementById("start");
+      const endButton = document.getElementById("end");
+      const pauseButton = document.getElementById("pause");
+      const againButton = document.getElementById("again");
+      const donePanel = document.getElementById("done");
+      const whoName = document.getElementById("who-name");
+      const doneTitle = document.getElementById("done-title");
+      const doneText = document.getElementById("done-text");
+      const introTitle = document.getElementById("intro-title");
+      const introText = document.getElementById("intro-text");
+      const introLang = document.getElementById("intro-lang");
+      const introFine = document.getElementById("intro-fine");
+      const composer = document.getElementById("composer");
       // 2d rather than bitmaprenderer: video frames decode into the same canvas.
       const ctx = canvas.getContext("2d");
 
       let socket;
       let viewport = { width: 1440, height: 900 };
-      let frames = 0;
-      // Bytes that actually arrived over the socket: the network's view, not
-      // what the browser chose to encode.
-      let rxBytes = 0;
-      let lastMetricAt = performance.now();
 
-      let lastFrameAt = 0;
-      let worstGap = 0;
+      // What the chat head says, kept apart from the DOM so a repaint of the
+      // label never has to be inferred from its text.
+      let stateKind = "wait";
       let decoder = null;
       // After (re)configuring, everything except a keyframe is undecodable.
       let awaitingKey = true;
       // Frame age needs a shared clock: the server stamps each frame, the client
       // measures its own offset from ping/pong and reports how old the picture is.
       let clockOffset = 0;
-      let worstAge = 0;
       // Measurement seams for `bun run measure`: frames painted and their ages.
       window.__frameAges = [];
       window.__painted = 0;
@@ -120,25 +719,46 @@
       }
 
       /**
+       * A quick action is a line the visitor already chose, so it is sent as is.
+       * If the agent is still talking its voice stops first — the next answer
+       * cannot be read over the previous one — and the line goes the moment the
+       * running turn closes, because a turn owns the browser.
+       */
+      function sendLine(text) {
+        const line = text.trim();
+        if (!line || phase !== "live" || paused || agentOff) return;
+        stopSpeech();
+        if (turnBusy) {
+          pendingText = line;
+          return;
+        }
+        send({ type: "text", text: line });
+      }
+
+      /**
+       * One place decides what the panel says: the words for a reader, the dot's
+       * colour for the state, and the full text on hover when the label is
+       * trimmed to fit the panel.
+       */
+      function showState(text, kind) {
+        stateKind = kind;
+        state.textContent = text;
+        status.title = text;
+        dot.className = `dot ${kind}`;
+      }
+
+      /**
        * Everything that follows a painted frame. The age is measured here, at
        * paint, because that is when the user actually sees it.
        */
       function painted(stamp) {
-        const now = performance.now();
-        if (lastFrameAt) worstGap = Math.max(worstGap, now - lastFrameAt);
-        lastFrameAt = now;
-        frames += 1;
         window.__painted += 1;
         const age = Date.now() + clockOffset - stamp;
         if (age > 0) {
-          worstAge = Math.max(worstAge, age);
           window.__frameAges.push(age);
           if (window.__frameAges.length > 300) window.__frameAges.shift();
         }
-        if (state.textContent !== "live") {
-          state.textContent = "live";
-          state.classList.remove("drop");
-        }
+        if (stateKind !== "live") showState(t("live"), "live");
       }
 
       /** Video frames arrive as [key flag][send time ms][chunk]. */
@@ -166,8 +786,7 @@
       function startDecoder(codec) {
         if (decoder) return;
         if (typeof VideoDecoder === "undefined") {
-          state.textContent = "this browser cannot decode the stream (no WebCodecs)";
-          state.classList.add("drop");
+          showState("no WebCodecs in this browser", "down");
           return;
         }
         decoder = new VideoDecoder({
@@ -189,29 +808,774 @@
             decoder = null;
             awaitingKey = true;
             send({ type: "keyframe" });
-            state.textContent = "stream interrupted, reconnecting…";
-            state.classList.add("drop");
+            showState(t("reconnecting"), "warn");
           },
         });
         decoder.configure({ codec, optimizeForLatency: true });
         awaitingKey = true;
       }
 
+      /**
+       * One line of the conversation. A spoken line is a bubble on the side its
+       * author sits; a step the agent ran is a quiet monospaced row, because it
+       * is evidence, not speech.
+       */
+      function addEvent(event) {
+        let node;
+        if (event.kind === "agent" || event.kind === "user") {
+          node = document.createElement("div");
+          node.className = `msg ${event.kind}`;
+          node.textContent = event.text;
+          // The dots mean "nothing to show yet". Once the agent has said
+          // something they go, even though speech (and maybe a last tool) is
+          // still running; the head keeps saying "speaking" for that.
+          if (event.kind === "agent" && typing) {
+            typing.remove();
+            typing = null;
+          }
+        } else {
+          node = document.createElement("div");
+          node.className = `step ${event.kind}`;
+          node.textContent = event.text;
+        }
+        // The working dots are the last thing in the feed by definition; a
+        // step that lands while the agent works belongs above them, or the
+        // panel would read as if the agent stopped thinking.
+        if (typing) log.insertBefore(node, typing);
+        else log.append(node);
+        log.scrollTop = log.scrollHeight;
+      }
+
+      /** The server owns the conversation; a late viewer gets it whole. */
+      function showHistory(message) {
+        const dots = typing;
+        // Detached while the log is rebuilt: insertBefore would throw.
+        typing = null;
+        log.replaceChildren();
+        for (const event of message.events) addEvent(event);
+        // A fresh session starts on the three openers; a resumed one keeps the
+        // chips the server last sent.
+        if (!message.events.length) showSuggest(openers);
+        if (dots) {
+          log.append(dots);
+          typing = dots;
+        }
+      }
+
+      // While a turn runs the chat shows that something is happening, and the
+      // composer stays usable-looking instead of silently dead.
+      let typing = null;
+      function setBusy(busy) {
+        turnBusy = busy;
+        // Anything on the strip describes the screen before this turn: keep it
+        // visible but dimmed until the next set arrives, never blink it away.
+        if (busy) setSuggestLoading(true);
+        applyControls();
+        if (busy && !typing) {
+          typing = document.createElement("div");
+          typing.className = "typing";
+          typing.innerHTML = "<i></i><i></i><i></i>";
+          typing.setAttribute("aria-label", "the agent is working");
+          log.append(typing);
+          log.scrollTop = log.scrollHeight;
+        } else if (!busy && typing) {
+          typing.remove();
+          typing = null;
+        }
+      }
+
+      // Microphone. The page decides where an utterance ends (client VAD) and
+      // uploads one webm blob; recording is paused while the agent speaks, or the
+      // mic would transcribe its own voice. Threshold is calibrated to the room:
+      // a fixed one either fires on noise or misses a soft voice.
+      const VAD = { threshold: 0.015, silenceMs: 700, maxMs: 15_000, minBytes: 1_500 };
+      let micStream = null;
+      let micCtx = null;
+      let analyser = null;
+      let micBuf = null;
+      let vadTimer = 0;
+      let recorder = null;
+      let chunks = [];
+      // VAD ticks above the threshold inside the current recording. A click or a
+      // door is loud for one tick; speech is loud for hundreds.
+      let voiceTicks = 0;
+      let voiceStart = 0;
+      let lastVoice = 0;
+      let calibratingUntil = 0;
+      let noise = [];
+      let turnBusy = false;
+      // Paused: nothing listens, nothing is said, nothing is typed.
+      let paused = false;
+      // The agent's voice: on by default, the avatar is the switch.
+      let voiceMuted = false;
+      // True while the agent's own audio plays; the head says so.
+      let speaking = false;
+      let micAllowed = false;
+      // intro → live → ended. The composer is only open while live.
+      let phase = "intro";
+      // Without a key nothing can run, so the composer is closed instead of
+      // accepting lines that are guaranteed to fail.
+      let agentOff = false;
+      let loudTicks = 0;
+      let pendingUtterance = null;
+      let pendingText = null;
+
+      /** A turn owns the browser: typing and the mic wait for it. */
+      function applyControls() {
+        const open = phase === "live" && !agentOff;
+        micButton.disabled = !open || !micAllowed || turnBusy || paused;
+        // Pausing is always allowed while the demo runs: it is the way out of
+        // a turn that is taking too long to listen through.
+        pauseButton.disabled = !open;
+        pauseButton.setAttribute("aria-pressed", String(paused));
+        pauseButton.setAttribute("aria-label", paused ? t("resume") : t("pause"));
+        pauseButton.title = paused ? t("resume") : t("pause");
+        sayInput.disabled = !open || turnBusy || paused;
+        sayInput.placeholder = paused ? t("askPaused") : t("ask");
+        // End waits for a turn: the browser must not be reset under a tool.
+        endButton.disabled = phase !== "live" || turnBusy;
+        composer.hidden = phase !== "live";
+        applySuggest();
+        refreshNote();
+      }
+
+      // Three openers until the first answer; the model replaces them after.
+      // Replaced by the server's openers for the chosen language on `hello`.
+      let openers = ["What is this page?", "Create a contact", "What can you do?"];
+      let languages = [];
+      // The chosen language, and with it the panel's own words.
+      let currentLanguage = "en";
+      let micKey = "micListening";
+
+      /** The interface speaks the visitor's language: one table, no branches. */
+      function t(key) {
+        const chosen = languages.find((language) => language.code === currentLanguage);
+        const fallback = languages.find((language) => language.code === "en");
+        return chosen?.ui?.[key] ?? fallback?.ui?.[key] ?? key;
+      }
+
+      /** Puts the chosen language into every label around the conversation. */
+      function applyUiStrings() {
+        if (!languages.length) return;
+        document.documentElement.lang = currentLanguage;
+        whoName.textContent = t("assistant");
+        introTitle.textContent = t("introTitle");
+        introText.textContent = t("introText");
+        introLang.textContent = t("language");
+        languageSelect.setAttribute("aria-label", t("language"));
+        languageIntro.setAttribute("aria-label", t("language"));
+        startButton.textContent = t("start");
+        introFine.textContent = t("introFine");
+        doneTitle.textContent = t("thanks");
+        doneText.textContent = t("done");
+        againButton.textContent = t("startAgain");
+        endButton.textContent = t("end");
+        endButton.title = t("endTitle");
+        // The pill and the controls are painted from their own state; repaint
+        // them here so a language change is visible immediately, not on the
+        // next thing that happens.
+        if (stateKind === "live") showState(t("live"), "live");
+        else if (stateKind === "wait") showState(t("connecting"), "wait");
+        applyVoice();
+        applyControls();
+        micLabel(micKey, Boolean(micStream));
+      }
+
+      /** Fills both pickers from the server's list; one source for both. */
+      function fillLanguages(list) {
+        languages = Array.isArray(list) ? list : [];
+        for (const select of [languageSelect, languageIntro]) {
+          select.replaceChildren(
+            ...languages.map(({ code, label }) => {
+              const option = document.createElement("option");
+              option.value = code;
+              option.textContent = label;
+              return option;
+            }),
+          );
+        }
+      }
+
+      function syncLanguage(code) {
+        for (const select of [languageSelect, languageIntro]) {
+          if ([...select.options].some((option) => option.value === code)) select.value = code;
+        }
+        currentLanguage = languages.some((language) => language.code === code) ? code : "en";
+        applyUiStrings();
+      }
+
+      /**
+       * The server owns the session; the pickers only express a choice. A
+       * remembered choice outlives a reload, and a demo that has not started
+       * yet adopts the browser's own language.
+       */
+      function chooseLanguage(code, remember = true) {
+        if (!languages.some((language) => language.code === code)) return;
+        try {
+          if (remember) localStorage.setItem("cedric-language", code);
+        } catch {}
+        send({ type: "language", code });
+      }
+
+      function applyPreferredLanguage(state) {
+        let stored = null;
+        try {
+          stored = localStorage.getItem("cedric-language");
+        } catch {}
+        const browser = (navigator.language || "en").toLowerCase().split("-")[0];
+        const wanted = stored ?? (state.session === "intro" ? browser : null);
+        if (!wanted || wanted === state.language) return;
+        if (!languages.some((language) => language.code === wanted)) return;
+        chooseLanguage(wanted, Boolean(stored));
+      }
+
+      /** Draws the suggestion strip; the model's lines arrive as text. */
+      function showSuggest(chips) {
+        suggest.replaceChildren(
+          ...chips.map((text) => {
+            const button = document.createElement("button");
+            button.className = "chip";
+            button.type = "button";
+            button.textContent = text;
+            return button;
+          }),
+        );
+        setSuggestLoading(false);
+        applySuggest();
+        requestAnimationFrame(updateChipEdges);
+      }
+
+      /**
+       * Empty pills where the next lines will be: same count and width as the
+       * ones leaving, so the strip neither blinks nor changes height.
+       */
+      function setSuggestLoading(on) {
+        // Rebuilding a running skeleton restarts its shine; one set per wait.
+        if (on && suggest.classList.contains("loading")) return;
+        if (on) {
+          const widths = [...suggest.querySelectorAll(".chip")]
+            .map((chip) => Math.round(chip.getBoundingClientRect().width))
+            .filter((width) => width > 0);
+          const count = widths.length ? Math.min(3, widths.length) : 3;
+          const fallback = [104, 132, 88];
+          suggest.replaceChildren(
+            ...Array.from({ length: count }, (_, index) => {
+              const pill = document.createElement("span");
+              pill.className = "chip skeleton";
+              pill.setAttribute("aria-hidden", "true");
+              pill.style.width = `${widths[index] ?? fallback[index % fallback.length]}px`;
+              return pill;
+            }),
+          );
+        }
+        suggest.classList.toggle("loading", on);
+        suggest.setAttribute("aria-busy", String(on));
+        requestAnimationFrame(updateChipEdges);
+      }
+
+      /** Fades only at edges that actually hide something. */
+      function updateChipEdges() {
+        suggest.classList.toggle("less", suggest.scrollLeft > 2);
+        suggest.classList.toggle("more", suggest.scrollWidth - suggest.scrollLeft - suggest.clientWidth > 2);
+      }
+
+      /** Visible only while the demo runs, nothing is busy, and there is a line. */
+      function applySuggest() {
+        const wasHidden = suggest.hidden;
+        suggest.hidden = phase !== "live" || agentOff || paused || !suggest.children.length;
+        // Widths are zero while hidden, so measure again once it is shown.
+        if (wasHidden && !suggest.hidden) requestAnimationFrame(updateChipEdges);
+        window.__suggestState = { phase, agentOff, paused, turnBusy, children: suggest.children.length, hidden: suggest.hidden };
+      }
+
+      /** The avatar is the voice switch; the icon and the ring say which way. */
+      function applyVoice() {
+        voiceButton.setAttribute("aria-pressed", String(voiceMuted));
+        voiceButton.setAttribute("aria-label", t(voiceMuted ? "voiceOff" : "voiceOn"));
+        voiceButton.title = t(voiceMuted ? "voiceOff" : "voiceOn");
+      }
+
+      /**
+       * The line under the title states what the panel is doing, not a slogan.
+       * Order matters: the agent talking outranks the room, and a closed mic
+       * outranks both. The dot repeats the state in colour.
+       */
+      function refreshNote() {
+        if (agentOff) return;
+        let text = t("ready");
+        let tone = "";
+        if (phase === "ended") text = t("finished");
+        else if (phase !== "live") text = t("ready");
+        else if (paused) text = t("paused");
+        else if (speaking) [text, tone] = [t("speaking"), "warn"];
+        else if (recorder) [text, tone] = [t("hearing"), "warn"];
+        else if (turnBusy) [text, tone] = [t("working"), "live"];
+        else if (micStream) [text, tone] = [t("listening"), "live"];
+        else text = t("micOff");
+
+        chatNote.textContent = text;
+        chatNote.classList.toggle("active", Boolean(tone));
+        noteDot.className = tone ? `dot ${tone}` : "dot";
+      }
+
+      function applyPhase(next, { ended = false } = {}) {
+        phase = next;
+        // A chosen line does not survive the session it was chosen for.
+        if (next !== "live") pendingText = null;
+        if (next !== "live") paused = false;
+        intro.hidden = next !== "intro";
+        donePanel.hidden = !ended;
+        applyControls();
+      }
+
+      /** The rail tells the truth about a missing key: no input, no dead sends. */
+      function showAgentOff() {
+        agentOff = true;
+        chatNote.textContent = "agent off · no key";
+        chatNote.classList.remove("active");
+        noteDot.className = "dot";
+        chatNote.title = "OPENROUTER_API_KEY is not set";
+        sayInput.placeholder = "agent off — no key";
+        micButton.title = "the mic needs a key";
+        micButton.setAttribute("aria-label", "the mic needs a key");
+        applyControls();
+      }
+
+      function micLabel(key, on) {
+        micKey = key;
+        const text = t(key);
+        micButton.title = text;
+        micButton.setAttribute("aria-label", text);
+        // A closed microphone cannot be marked as listening, whoever calls this
+        // last: a recorder stopping on its own must not repaint a paused mic.
+        const off = !micStream;
+        micButton.classList.toggle("on", !!on && !off);
+        micButton.classList.toggle("hearing", !off && key === "micHearing");
+        refreshNote();
+      }
+
+      /** The mic is the input only: it never touches the agent's own voice. */
+      function toggleMic() {
+        if (micStream) stopMic();
+        else void startMic();
+      }
+
+      /**
+       * Pause is the whole conversation, not one wire: microphone closed, the
+       * agent cut off mid-sentence, typed lines refused until Resume.
+       */
+      function setPaused(next) {
+        if (paused === next) return;
+        paused = next;
+        if (paused) {
+          stopSpeech();
+          stopMic();
+        } else if (phase === "live" && !agentOff && micAllowed) {
+          void startMic();
+        }
+        applyControls();
+      }
+
+      async function startMic() {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+        } catch (error) {
+          // No microphone is a usable state, not a dead one: the panel says so,
+          // typing keeps working, and the Pause control resets with it.
+          micLabel("micNone", false);
+          addEvent({ kind: "error", text: `microphone: ${error.message || error}` });
+          return;
+        }
+        micCtx = new AudioContext();
+        await micCtx.resume();
+        analyser = micCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        micBuf = new Float32Array(analyser.fftSize);
+        micCtx.createMediaStreamSource(micStream).connect(analyser);
+        calibratingUntil = performance.now() + 800;
+        lastVoice = calibratingUntil;
+        vadTimer = setInterval(tickVad, 50);
+        micLabel("micListening", true);
+      }
+
+      function stopMic() {
+        clearInterval(vadTimer);
+        vadTimer = 0;
+        // Closed first, so a recorder that stops on its own already sees a
+        // paused mic and drops the tail instead of sending it.
+        const stream = micStream;
+        micStream = null;
+        if (recorder) recorder.stop();
+        recorder = null;
+        if (stream) for (const track of stream.getTracks()) track.stop();
+        if (micCtx) void micCtx.close();
+        micCtx = null;
+        analyser = null;
+        // A line spoken before the pause but not yet sent is forgotten too.
+        pendingUtterance = null;
+        micLabel("micPaused", false);
+      }
+
+      function tickVad() {
+        if (!analyser) return;
+        analyser.getFloatTimeDomainData(micBuf);
+        let sum = 0;
+        for (let i = 0; i < micBuf.length; i += 1) sum += micBuf[i] * micBuf[i];
+        const rms = Math.sqrt(sum / micBuf.length);
+        const now = performance.now();
+
+        if (now < calibratingUntil) {
+          noise.push(rms);
+          return;
+        }
+        if (noise.length) {
+          const average = noise.reduce((a, b) => a + b, 0) / noise.length;
+          VAD.threshold = Math.max(0.008, average * 3);
+          noise = [];
+        }
+        if (speaking) {
+          // Barge-in: 150 ms of sustained voice over the agent cuts it off and
+          // opens the mic. Echo cancellation keeps the agent's own audio out.
+          loudTicks = rms > VAD.threshold ? loudTicks + 1 : 0;
+          if (loudTicks < 3) return;
+          loudTicks = 0;
+          stopSpeech();
+        } else {
+          loudTicks = 0;
+        }
+
+        if (rms > VAD.threshold) {
+          lastVoice = now;
+          if (!recorder) startRecording();
+          voiceTicks += 1;
+        } else if (recorder && now - lastVoice > VAD.silenceMs) {
+          stopRecording();
+        } else if (recorder && now - voiceStart > VAD.maxMs) {
+          stopRecording();
+        }
+      }
+
+      function startRecording() {
+        chunks = [];
+        voiceTicks = 0;
+        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
+        recorder = new MediaRecorder(micStream, { mimeType: mime });
+        recorder.ondataavailable = (event) => {
+          if (event.data.size) chunks.push(event.data);
+        };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: "audio/webm" });
+          chunks = [];
+          // Paused mid-sentence: the tail is dropped, not sent.
+          if (!micStream) {
+            voiceTicks = 0;
+            return;
+          }
+          // 4 ticks at 50 ms = 200 ms of voice. Below that it is a knock, a
+          // keyboard, or the tail of the agent's own audio, not a sentence.
+          if (voiceTicks >= 4 && blob.size >= VAD.minBytes) void sendUtterance(blob);
+          else micLabel("Listening — Pause stops it", true);
+          voiceTicks = 0;
+        };
+        recorder.start();
+        voiceStart = performance.now();
+        micLabel("micHearing", true);
+      }
+
+      function stopRecording() {
+        if (!recorder) return;
+        recorder.stop();
+        recorder = null;
+        micLabel("Listening — Pause stops it", true);
+      }
+
+      async function sendUtterance(blob) {
+        // One turn at a time: a line spoken during a turn waits for it to end.
+        if (turnBusy) {
+          pendingUtterance = blob;
+          micLabel("micQueued", true);
+          return;
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        }
+        send({ type: "utterance", mime: "audio/webm", data: btoa(binary) });
+        micLabel("micSent", true);
+        setTimeout(() => micKey === "micSent" && micLabel("micListening", true), 1500);
+      }
+
+      suggest.addEventListener("scroll", updateChipEdges, { passive: true });
+      // A mouse wheel over a single row should move it sideways; without this
+      // the chips past the edge are unreachable except by trackpad.
+      suggest.addEventListener(
+        "wheel",
+        (event) => {
+          if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          if (suggest.scrollWidth <= suggest.clientWidth) return;
+          suggest.scrollLeft += event.deltaY;
+          event.preventDefault();
+        },
+        { passive: false },
+      );
+      window.addEventListener("resize", updateChipEdges);
+
+      languageSelect.addEventListener("change", () => chooseLanguage(languageSelect.value));
+      languageIntro.addEventListener("change", () => chooseLanguage(languageIntro.value));
+
+      suggest.addEventListener("click", (event) => {
+        if (suggest.classList.contains("loading")) return;
+        const chip = event.target instanceof Element ? event.target.closest(".chip") : null;
+        if (!chip) return;
+        sendLine(chip.textContent ?? "");
+      });
+
+      micButton.addEventListener("click", toggleMic);
+      pauseButton.addEventListener("click", () => setPaused(!paused));
+      voiceButton.addEventListener("click", () => {
+        voiceMuted = !voiceMuted;
+        // Muting is also "stop talking": the line being played right now ends.
+        if (voiceMuted) stopSpeech();
+        applyVoice();
+        send({ type: "mute", on: voiceMuted });
+      });
+
+      startButton.addEventListener("click", () => {
+        send({ type: "start" });
+        applyPhase("live");
+        void startMic();
+        sayInput.focus();
+      });
+
+      endButton.addEventListener("click", () => {
+        send({ type: "end" });
+        stopMic();
+        applyPhase("ended", { ended: true });
+      });
+
+      againButton.addEventListener("click", () => {
+        send({ type: "start" });
+        donePanel.hidden = true;
+        applyPhase("live");
+        void startMic();
+        sayInput.focus();
+      });
+
+      sayInput.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || paused) return;
+        const text = sayInput.value.trim();
+        if (!text) return;
+        send({ type: "text", text });
+        sayInput.value = "";
+      });
+
+      // Speech: lines arrive as mp3 and play one at a time so they keep their
+      // order. The server waits for `spoken`; the ack is sent even when playback
+      // is refused, or a browser that blocks audio would stall the whole run.
+      const speechQueue = [];
+      let currentSpeech = null;
+
+      // The avatar's rings follow the agent's own audio. A new element per line
+      // needs its own source node; the level is read every frame and smoothed
+      // so the waves follow the voice instead of twitching.
+      let audioCtx = null;
+      let waveAnalyser = null;
+      let waveLevel = 0;
+      let waveFrame = 0;
+      let waveFallback = false;
+      const waveSamples = new Float32Array(256);
+      // Onset detection: the spectrum's positive frame-to-frame change (spectral
+      // flux), thresholded against its own slow average. Cheap and classic — the
+      // rings then follow attacks in the voice, not a timer.
+      const freqSamples = new Uint8Array(256);
+      let prevFreq = new Uint8Array(256);
+      let fluxAvg = 0;
+      let fluxAbove = false;
+      let onsets = 0;
+      let ringsShown = 0;
+      const ripples = [...document.querySelectorAll(".ripple")];
+      const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let rippleIndex = 0;
+      let lastRing = 0;
+
+      function attachAnalyser(audio) {
+        try {
+          audioCtx ??= new AudioContext();
+          void audioCtx.resume();
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          // Light smoothing: heavy smoothing hides the attacks we are looking for.
+          analyser.smoothingTimeConstant = 0.2;
+          const source = audioCtx.createMediaElementSource(audio);
+          source.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          waveAnalyser = analyser;
+        } catch {
+          // No analyser (an old browser, a blocked context): a gentle synthetic
+          // pulse is better than a dead circle while the agent talks.
+          waveFallback = true;
+          waveAnalyser = null;
+        }
+      }
+
+      function startWaves(audio) {
+        attachAnalyser(audio);
+        // Reduced motion keeps the calm ring and skips the animation entirely.
+        if (!calmMotion.matches && !waveFrame) waveFrame = requestAnimationFrame(stepWaves);
+      }
+
+      function stopWaves() {
+        waveAnalyser = null;
+      }
+
+      /** One frame: target from the audio, smoothed, written as a CSS number. */
+      function stepWaves() {
+        let target = 0;
+        if (waveAnalyser) {
+          waveAnalyser.getFloatTimeDomainData(waveSamples);
+          let sum = 0;
+          for (let i = 0; i < waveSamples.length; i += 1) sum += waveSamples[i] * waveSamples[i];
+          target = Math.min(1, Math.sqrt(sum / waveSamples.length) * 2.5);
+        } else if (waveFallback && speaking) {
+          target = 0.35 + 0.25 * Math.abs(Math.sin(performance.now() / 190));
+        }
+        waveLevel += (target - waveLevel) * (target > waveLevel ? 0.4 : 0.09);
+        if (waveLevel < 0.004 && target === 0) waveLevel = 0;
+        avatarWrap.style.setProperty("--level", waveLevel.toFixed(3));
+
+        const now = performance.now();
+        let onset = false;
+        if (waveAnalyser) {
+          waveAnalyser.getByteFrequencyData(freqSamples);
+          let flux = 0;
+          for (let i = 0; i < freqSamples.length; i += 1) {
+            const rise = freqSamples[i] - prevFreq[i];
+            if (rise > 0) flux += rise;
+          }
+          flux /= freqSamples.length;
+          prevFreq.set(freqSamples);
+          // The average lags, so a burst of consonants stands out above it; the
+          // crossing is what counts, not every frame spent above the line.
+          fluxAvg += (flux - fluxAvg) * 0.05;
+          const high = flux > fluxAvg * 1.5 + 1.5;
+          onset = high && !fluxAbove && waveLevel > 0.1;
+          fluxAbove = high;
+        }
+        if (onset) onsets += 1;
+        // A ring on every attack; while a vowel is held there is no attack, so a
+        // slow heartbeat keeps the waves alive. Both share one minimum gap.
+        const due = onset || now - lastRing > 950;
+        if (!calmMotion.matches && speaking && waveLevel > 0.1 && due && now - lastRing > 150) {
+          const ring = ripples[rippleIndex % ripples.length];
+          const soft = ring.classList.contains("soft");
+          const peak = Math.min(0.85, 0.5 + waveLevel * 0.35) * (soft ? 0.45 : 1);
+          ring.style.setProperty("--peak", peak.toFixed(2));
+          rippleIndex += 1;
+          lastRing = now;
+          ringsShown += 1;
+          ring.classList.remove("go");
+          void ring.offsetWidth; // restart the animation on a reused element
+          ring.classList.add("go");
+        }
+        // Keep sampling while a line is attached — the first frames are silent
+        // because playback has not started yet. Once nothing is attached, the
+        // loop only runs until the level has decayed to rest.
+        waveFrame = waveAnalyser || speaking || waveLevel > 0 ? requestAnimationFrame(stepWaves) : 0;
+      }
+
+      function queueSpeech(message) {
+        // Paused mid-turn: ack the line so the run is not held for 20 s, but
+        // nobody hears it — that is what pausing means.
+        if (paused || voiceMuted) {
+          send({ type: "spoken", id: message.id });
+          return;
+        }
+        const bytes = Uint8Array.from(atob(message.data), (char) => char.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: message.mime || "audio/mpeg" }));
+        speechQueue.push({ id: message.id, url });
+        if (!speaking) playNext();
+      }
+
+      function playNext() {
+        const next = speechQueue.shift();
+        if (!next) {
+          speaking = false;
+          currentSpeech = null;
+          refreshNote();
+          return;
+        }
+        speaking = true;
+        refreshNote();
+        const audio = new Audio(next.url);
+        startWaves(audio);
+        currentSpeech = { id: next.id, url: next.url, audio };
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          if (currentSpeech && currentSpeech.audio === audio) currentSpeech = null;
+          URL.revokeObjectURL(next.url);
+          send({ type: "spoken", id: next.id });
+          stopWaves();
+          playNext();
+        };
+        audio.onended = done;
+        audio.onerror = done;
+        audio.play().catch(done);
+      }
+
+      /**
+       * Cuts the agent off. The cut line is acked as spoken — the server is
+       * waiting on it — and everything queued behind it is dropped.
+       */
+      function stopSpeech() {
+        const current = currentSpeech;
+        currentSpeech = null;
+        speechQueue.length = 0;
+        speaking = false;
+        stopWaves();
+        refreshNote();
+        if (!current) return;
+        current.audio.onended = null;
+        current.audio.onerror = null;
+        try {
+          current.audio.pause();
+        } catch {}
+        URL.revokeObjectURL(current.url);
+        send({ type: "spoken", id: current.id });
+      }
+
+      // Test seams: the barge-in path and the wave level without a loudspeaker.
+      window.__stopSpeech = stopSpeech;
+      window.__waveState = () => ({
+        ctx: audioCtx ? audioCtx.state : "none",
+        analyser: Boolean(waveAnalyser),
+        level: waveLevel,
+        fallback: waveFallback,
+        onsets,
+        rings: ringsShown,
+        speaking,
+        audio: currentSpeech
+          ? { time: Number(currentSpeech.audio.currentTime.toFixed(2)), paused: currentSpeech.audio.paused, muted: currentSpeech.audio.muted }
+          : null,
+      });
+
       function connect() {
         socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
         socket.binaryType = "blob";
 
         socket.onopen = () => {
-          state.textContent = "waiting for browser…";
+          showState(t("waiting"), "wait");
         };
         socket.onclose = () => {
-          state.textContent = "disconnected — last frame, browser may be gone";
-          state.classList.add("drop");
+          showState(t("disconnected"), "down");
           setTimeout(connect, 1000);
         };
         socket.onmessage = async (event) => {
           if (event.data instanceof Blob) {
-            rxBytes += event.data.size;
             await handleVideo(event.data);
             return;
           }
@@ -219,10 +1583,51 @@
           if (message.type === "video") {
             startDecoder(message.codec);
           } else if (message.type === "status") {
-            state.textContent = message.message;
-            state.classList.add("drop");
+            showState(message.message, "down");
           } else if (message.type === "hello") {
             viewport = message.viewport;
+            // Speech needs the key; silence and a dead mic need an explanation.
+            micAllowed = Boolean(message.voice);
+            if (!message.voice) showAgentOff();
+            voiceMuted = Boolean(message.muted);
+            applyVoice();
+            setBusy(Boolean(message.busy));
+            fillLanguages(message.languages);
+            syncLanguage(message.language);
+            if (Array.isArray(message.openers) && message.openers.length) openers = message.openers;
+            applyPreferredLanguage(message);
+          } else if (message.type === "language") {
+            syncLanguage(message.code);
+            if (Array.isArray(message.openers) && message.openers.length) {
+              openers = message.openers;
+              // Before the first turn the openers are the only chips there are.
+              if (!log.children.length) showSuggest(openers);
+            }
+          } else if (message.type === "mute") {
+            voiceMuted = Boolean(message.on);
+            applyVoice();
+          } else if (message.type === "suggest") {
+            showSuggest(Array.isArray(message.chips) ? message.chips : []);
+          } else if (message.type === "session") {
+            applyPhase(message.state === "ended" ? "ended" : "live", { ended: message.state === "ended" });
+          } else if (message.type === "history") {
+            showHistory(message);
+          } else if (message.type === "turn") {
+            setBusy(message.busy);
+            if (!turnBusy && pendingText) {
+              const queued = pendingText;
+              pendingText = null;
+              send({ type: "text", text: queued });
+            }
+            if (!turnBusy && pendingUtterance) {
+              const queued = pendingUtterance;
+              pendingUtterance = null;
+              void sendUtterance(queued);
+            }
+          } else if (message.type === "speech") {
+            queueSpeech(message);
+          } else if (message.type === "event") {
+            addEvent(message);
           } else if (message.type === "pong") {
             // Round trip plus half is the offset; the error is one-way jitter.
             const rtt = Date.now() - message.t;
@@ -230,15 +1635,13 @@
           } else if (message.type === "box") {
             drawBox(message.box);
           } else if (message.type === "error") {
-            state.textContent = `browser failed: ${message.message}`;
-            state.classList.add("drop");
+            showState(`browser failed: ${message.message}`, "down");
           }
         };
       }
 
       function drawBox(box) {
         overlay.innerHTML = "";
-        hint.classList.toggle("drop", !!box);
         if (!box) return;
         const scale = canvas.getBoundingClientRect().width / viewport.width;
         const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
@@ -251,7 +1654,7 @@
         rect.setAttribute("stroke", "#6ee7b7");
         rect.setAttribute("stroke-width", "1.5");
         overlay.append(rect);
-        setTimeout(() => { overlay.innerHTML = ""; hint.classList.remove("drop"); }, 2500);
+        setTimeout(() => { overlay.innerHTML = ""; }, 2500);
       }
 
       // Pointer: coalesce motion to one message per frame so hover does not flood the page.
@@ -269,7 +1672,6 @@
 
       canvas.addEventListener("pointerdown", (event) => {
         canvas.focus();
-        hint.classList.add("drop");
         send({ type: "mouse", action: "down", ...toPage(event) });
       });
 
@@ -325,24 +1727,7 @@
         send({ type: "key", action: "up", key: event.key });
       });
 
-      setInterval(() => {
-        const now = performance.now();
-        const seconds = (now - lastMetricAt) / 1000;
-        const fps = Math.round(frames / seconds);
-        const mbit = (rxBytes * 8) / 1e6 / seconds;
-        frames = 0;
-        rxBytes = 0;
-        lastMetricAt = now;
-        // A static page legitimately emits no frames; say "idle", not "0 fps".
-        stats.textContent =
-          state.textContent === "live"
-            ? fps > 0
-              ? `fps ${fps} · maxgap ${Math.round(worstGap)}ms · ${mbit.toFixed(1)} Mb/s · age ${Math.round(worstAge)}ms`
-              : "idle"
-            : state.textContent;
-        worstGap = 0;
-        worstAge = 0;
-      }, 1000);
+      showSuggest(openers);
 
       // Offset only drifts with the link; a slow ping is enough.
       setInterval(() => send({ type: "ping", t: Date.now() }), 5000);
