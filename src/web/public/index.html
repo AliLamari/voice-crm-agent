@@ -470,27 +470,117 @@
         backdrop-filter: blur(6px);
       }
       .intro[hidden] { display: none; }
+      /* Two columns: what it is on the left, what to do on the right. The left
+         panel shows the real openers of the chosen language, so the invitation
+         is also a preview of how to talk to it. */
       .intro-card {
-        max-width: 430px;
-        padding: 26px 26px 20px;
+        display: grid;
+        grid-template-columns: 300px 380px;
+        max-width: 680px;
+        width: 100%;
+        overflow: hidden;
         background: var(--card);
         border: 1px solid var(--rule-soft);
         border-radius: var(--r-lg);
         box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 30px 70px -24px rgb(0 0 0 / 0.9);
+        animation: intro-in 140ms ease-out both;
       }
-      .intro-card h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-      .intro-card p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-      .intro-card .fine { margin: 16px 0 0; font-size: 11px; color: var(--ink-3); }
-      .pick {
+      @keyframes intro-in {
+        from { opacity: 0; transform: scale(0.995); }
+        to { opacity: 1; transform: none; }
+      }
+      @media (prefers-reduced-motion: reduce) { .intro-card { animation: none; } }
+      .intro-art {
         display: flex;
-        align-items: center;
+        flex-direction: column;
         justify-content: space-between;
-        gap: 12px;
-        margin: 0 0 14px;
-        font-size: 12px;
+        gap: 18px;
+        padding: 22px;
+        background: linear-gradient(165deg, #202227 0%, #16171a 100%);
+        border-right: 1px solid var(--rule-soft);
+      }
+      .intro-wordmark {
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
         color: var(--ink-3);
       }
-      .pick .lang select { min-width: 160px; font-size: 12px; color: var(--ink); }
+      .intro-wordmark b { color: var(--ink-2); font-weight: 600; }
+      .intro-examples { display: block; margin-bottom: 10px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+      .intro-lines { display: flex; flex-direction: column; gap: 8px; }
+      .intro-line {
+        max-width: 100%;
+        padding: 7px 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font: inherit;
+        font-size: 12px;
+        text-align: left;
+        color: var(--ink-2);
+        background: rgb(255 255 255 / 0.03);
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--pill);
+        cursor: pointer;
+        transition: border-color 120ms, background 120ms, color 120ms;
+      }
+      .intro-line:hover { color: var(--ink); background: rgb(255 255 255 / 0.06); border-color: var(--rule); }
+      .intro-line:active { transform: translateY(0.5px); }
+      .intro-line:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+      .intro-app { font-family: var(--mono); font-size: 10px; color: var(--ink-3); opacity: 0.7; }
+      .intro-main { display: flex; flex-direction: column; gap: 16px; padding: 26px 24px 22px; }
+      .intro-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--live);
+      }
+      .intro-badge::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--live);
+      }
+      .intro-main h2 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+      .intro-main p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+      .intro-pick { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--ink-3); }
+      .intro-pick .lang { position: relative; display: block; }
+      .intro-pick .lang::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 15px;
+        width: 7px;
+        height: 7px;
+        border-right: 1.5px solid var(--ink-3);
+        border-bottom: 1.5px solid var(--ink-3);
+        transform: translateY(-65%) rotate(45deg);
+        pointer-events: none;
+      }
+      .intro-pick select {
+        width: 100%;
+        height: 40px;
+        padding: 0 36px 0 12px;
+        appearance: none;
+        font: inherit;
+        font-size: 13px;
+        color: var(--ink);
+        background: var(--paper);
+        border: 1px solid var(--rule-soft);
+        border-radius: var(--r-md);
+        cursor: pointer;
+      }
+      .intro-pick select:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+      #start { width: 100%; height: 44px; padding: 0; font-size: 14px; }
+      .intro-main .fine { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
+      @media (max-width: 719px) {
+        .intro-card { grid-template-columns: 1fr; max-width: 380px; }
+        .intro-art { display: none; }
+      }
       .field {
         display: flex;
         align-items: center;
@@ -645,14 +735,25 @@
 
     <div class="intro" id="intro">
       <div class="intro-card">
-        <h2 id="intro-title">Talk to the EspoCRM agent</h2>
-        <p id="intro-text">It drives the real app on the left: opens sections, finds records, fills forms, and answers from the live page.</p>
-        <label class="pick">
-          <span id="intro-lang">Language</span>
-          <span class="lang"><select id="language-intro" aria-label="Language"></select></span>
-        </label>
-        <button class="primary" id="start" type="button">Start</button>
-        <p class="fine" id="intro-fine">Your microphone is used for the conversation. Audio is sent to OpenRouter for transcription.</p>
+        <div class="intro-art">
+          <span class="intro-wordmark"><b>EspoCRM</b> · voice agent</span>
+          <div>
+            <span class="intro-examples" id="intro-examples">Say, for example</span>
+            <div class="intro-lines" id="intro-lines"></div>
+          </div>
+          <span class="intro-app">EspoCRM 10.1.5 · demo</span>
+        </div>
+        <div class="intro-main">
+          <span class="intro-badge" id="intro-badge">Live demo</span>
+          <h2 id="intro-title">Talk to the EspoCRM agent</h2>
+          <p id="intro-text">It drives the real app on the left: opens sections, finds records, fills forms, and answers from the live page.</p>
+          <label class="intro-pick">
+            <span id="intro-lang">Language</span>
+            <span class="lang"><select id="language-intro" aria-label="Language"></select></span>
+          </label>
+          <button class="primary" id="start" type="button">Start</button>
+          <p class="fine" id="intro-fine">A demo: nothing you say is stored. Your voice is transcribed by a speech model only to answer you.</p>
+        </div>
       </div>
     </div>
 
@@ -681,6 +782,9 @@
       const whoName = document.getElementById("who-name");
       const doneTitle = document.getElementById("done-title");
       const doneText = document.getElementById("done-text");
+      const introLines = document.getElementById("intro-lines");
+      const introBadge = document.getElementById("intro-badge");
+      const introExamples = document.getElementById("intro-examples");
       const introTitle = document.getElementById("intro-title");
       const introText = document.getElementById("intro-text");
       const introLang = document.getElementById("intro-lang");
@@ -962,6 +1066,8 @@
         introTitle.textContent = t("introTitle");
         introText.textContent = t("introText");
         introLang.textContent = t("language");
+        introBadge.textContent = t("introBadge");
+        introExamples.textContent = t("introExamples");
         languageSelect.setAttribute("aria-label", t("language"));
         languageIntro.setAttribute("aria-label", t("language"));
         startButton.textContent = t("start");
@@ -979,6 +1085,22 @@
         applyVoice();
         applyControls();
         micLabel(micKey, Boolean(micStream));
+      }
+
+      /**
+       * The left panel offers the real openers of the chosen language. They are
+       * buttons, not decoration: a click starts the demo with that line.
+       */
+      function fillIntroLines(list) {
+        introLines.replaceChildren(
+          ...list.slice(0, 3).map((text) => {
+            const line = document.createElement("button");
+            line.type = "button";
+            line.className = "intro-line";
+            line.textContent = text;
+            return line;
+          }),
+        );
       }
 
       /** Fills both pickers from the server's list; one source for both. */
@@ -1343,6 +1465,19 @@
         send({ type: "mute", on: voiceMuted });
       });
 
+      // A line from the intro is the same instruction as pressing Start and
+      // saying it: the demo begins, and that line is the first turn.
+      let pendingIntroLine = null;
+      introLines.addEventListener("click", (event) => {
+        const line = event.target instanceof Element ? event.target.closest(".intro-line") : null;
+        if (!line) return;
+        pendingIntroLine = line.textContent ?? "";
+        send({ type: "start" });
+        applyPhase("live");
+        void startMic();
+        sayInput.focus();
+      });
+
       startButton.addEventListener("click", () => {
         send({ type: "start" });
         applyPhase("live");
@@ -1595,11 +1730,13 @@
             fillLanguages(message.languages);
             syncLanguage(message.language);
             if (Array.isArray(message.openers) && message.openers.length) openers = message.openers;
+            fillIntroLines(openers);
             applyPreferredLanguage(message);
           } else if (message.type === "language") {
             syncLanguage(message.code);
             if (Array.isArray(message.openers) && message.openers.length) {
               openers = message.openers;
+              fillIntroLines(openers);
               // Before the first turn the openers are the only chips there are.
               if (!log.children.length) showSuggest(openers);
             }
@@ -1610,6 +1747,14 @@
             showSuggest(Array.isArray(message.chips) ? message.chips : []);
           } else if (message.type === "session") {
             applyPhase(message.state === "ended" ? "ended" : "live", { ended: message.state === "ended" });
+            // The intro's line waits for the session to be live, so it is the
+            // first turn and not a line refused for arriving too early.
+            if (message.state === "live" && pendingIntroLine) {
+              const line = pendingIntroLine;
+              pendingIntroLine = null;
+              send({ type: "text", text: line });
+            }
+            if (message.state === "ended") pendingIntroLine = null;
           } else if (message.type === "history") {
             showHistory(message);
           } else if (message.type === "turn") {
