@@ -148,7 +148,8 @@ Two regions:
   head that names the assistant and states what it is doing right now —
   `listening`, `hearing you…`, `speaking`, `working on it…`, `mic off — you can
   type` — with a colour dot that repeats it (green listening, amber voice, grey
-  idle) — the messages, then three opener chips, then a composer with the mic
+  idle). `hearing you…` means a speech detector, not a volume meter: a clap, a
+  door or a keyboard is not speech, and the line must not claim it is — the messages, then three opener chips, then a composer with the mic
   inside it, Pause, and End at the right edge. The agent's lines are bubbles on
   the left, the visitor's on the right, and every tool step is a quiet monospaced
   row between them. Agent lines are spoken aloud; with no `OPENROUTER_API_KEY`

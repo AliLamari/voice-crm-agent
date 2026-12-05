@@ -368,6 +368,20 @@ typing and the mic while a turn runs and merges a second line into an explicit
 "still working" answer instead of interleaving two drivers. The full table waits
 for an interrupt/pause UI that can act on it.
 
+**Speech, not volume.** The browser runs Silero VAD v6 (`@ricky0123/vad-web` over
+`onnxruntime-web`, both served from `node_modules` at `/vendor/vad/`) inside an
+audio worklet: 32 ms frames, `positiveSpeechThreshold` 0.6 to start and 0.45 to
+hold, eight redemption frames. It drives the `hearing you…` line, the barge-in
+that cuts the agent off, and one decision energy cannot make — the capture window
+is dropped instead of transcribed when the model heard no speech in it. An energy
+threshold stays underneath as a fallback for the first second, and forever if the
+model cannot load; a capture is capped at 15 s so a loud room cannot hold the
+recorder open. Measured with a synthetic microphone: a room with six claps gives
+zero `hearing you…` ticks and six dropped windows; spoken Russian gives 39 ticks,
+one STT request at 819 ms and the right turn. The limit is honest: any VAD
+distinguishes speech from noise, not the visitor's voice from another person
+talking in the room — that would need a wake phrase or push-to-talk.
+
 ## 7. Draft, revision, confirmation binding
 
 ```ts
@@ -805,6 +819,7 @@ and the hardest to debug.
 | 4 | Server + page shell: chat transcript, composer, stream state | a typed turn appears as bubbles with its tool steps — **done** (chat shell; a chip sends its line) |
 | 5 | TTS from templates + canned-phrase cache | spoken ack and readback, audible gaps measured — **done** (in-memory cache; template parsing waits for the agent loop) |
 | 6 | STT + client VAD, mic button | speech lands in the chat, latency measured — **done** (`Mic` in the composer; 736–1182 ms per utterance) |
+| 6b | Silero VAD in the page | claps and knocks never read as speech and never reach STT — **done** (six claps: 0 `hearing` ticks, 6 windows dropped; spoken line: 819 ms to a transcript) |
 | 7 | L0 gate: confirm / cancel / single-field correction | "yes" moves state; "cancel" leaves no record — **done** (`core/gate.ts`, `tests/gate.test.ts`) |
 | 8 | L1 gate: small model with `confidence`, `unclear` → re-ask | a paraphrase confirms, mumbling re-asks |
 | 9 | L2 agent loop with the tools | the PRODUCT §4.3 scenario end to end, by voice — **done** (7 tools, spoken turns of 6–10 s, mostly narration) |

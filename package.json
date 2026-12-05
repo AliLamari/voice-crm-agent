@@ -21,5 +21,9 @@
     "@types/bun": "latest",
     "playwright": "^1.65.2",
     "typescript": "^5"
+  },
+  "dependencies": {
+    "@ricky0123/vad-web": "0.0.31",
+    "onnxruntime-web": "1.22.0"
   }
 }

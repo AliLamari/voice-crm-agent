@@ -388,6 +388,18 @@ const lease = new DriverLease(120_000);
 const daily = new DailyCounter(config.voice.dailyTurns);
 const dailyChars = new DailyCounter(config.voice.dailyChars);
 const USAGE_FILE = ".data/usage.json";
+
+// The speech detector ships with the app, not with a CDN: a review must not
+// depend on a third party answering. Only these files exist, so a crafted path
+// cannot climb out of node_modules.
+const VENDOR_VAD: Record<string, { file: string; type: string }> = {
+  "ort.wasm.min.js": { file: "onnxruntime-web/dist/ort.wasm.min.js", type: "text/javascript" },
+  "ort-wasm-simd-threaded.wasm": { file: "onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", type: "application/wasm" },
+  "ort-wasm-simd-threaded.mjs": { file: "onnxruntime-web/dist/ort-wasm-simd-threaded.mjs", type: "text/javascript" },
+  "bundle.min.js": { file: "@ricky0123/vad-web/dist/bundle.min.js", type: "text/javascript" },
+  "vad.worklet.bundle.min.js": { file: "@ricky0123/vad-web/dist/vad.worklet.bundle.min.js", type: "text/javascript" },
+  "silero_vad_v6.onnx": { file: "@ricky0123/vad-web/dist/silero_vad_v6.onnx", type: "application/octet-stream" },
+};
 const dayKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
 async function loadUsage(): Promise<void> {
@@ -1007,6 +1019,16 @@ try {
       if (pathname === "/encoder.html") {
         const helper = Bun.file(`${import.meta.dir}/public/encoder.html`);
         return new Response(helper, { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+
+      if (pathname.startsWith("/vendor/vad/")) {
+        const entry = VENDOR_VAD[pathname.slice("/vendor/vad/".length)];
+        if (!entry) return new Response("not found", { status: 404 });
+        const vendored = Bun.file(`${import.meta.dir}/../../node_modules/${entry.file}`);
+        if (!(await vendored.exists())) return new Response("not found", { status: 404 });
+        return new Response(vendored, {
+          headers: { "content-type": entry.type, "cache-control": "public, max-age=86400" },
+        });
       }
 
       if (pathname.startsWith("/assets/")) {
