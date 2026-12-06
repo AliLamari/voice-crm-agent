@@ -54,6 +54,12 @@ export type UiStrings = {
   micQueued: string;
   micSent: string;
   micHearing: string;
+  /** An error row: the microphone could not be opened at all. */
+  micUnavailable: string;
+  /** The pill: the picture cannot be decoded, or the browser is coming back. */
+  videoUnsupported: string;
+  restarting: string;
+  restartFailed: string;
   introBadge: string;
   introTitle: string;
   introText: string;
@@ -119,6 +125,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Listening — Pause stops it",
       micPaused: "Paused — press Resume to listen",
       micNone: "no microphone — type instead",
+      micUnavailable: "the microphone is not available — you can type instead",
+      videoUnsupported: "this browser cannot show the live picture",
+      restarting: "restarting the browser…",
+      restartFailed: "reload the page to continue",
       micQueued: "queued until this turn ends",
       micSent: "sent, transcribing…",
       micHearing: "hearing…",
@@ -173,6 +183,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Hört zu — Pause stoppt es",
       micPaused: "Pausiert — Weiter drücken zum Zuhören",
       micNone: "kein Mikrofon — tippe stattdessen",
+      micUnavailable: "das Mikrofon ist nicht verfügbar — du kannst tippen",
+      videoUnsupported: "dieser Browser kann das Live-Bild nicht anzeigen",
+      restarting: "Browser wird neu gestartet…",
+      restartFailed: "lade die Seite neu, um fortzufahren",
       micQueued: "wartet, bis dieser Schritt endet",
       micSent: "gesendet, transkribiere…",
       micHearing: "höre…",
@@ -227,6 +241,10 @@ export const LANGUAGES: Language[] = [
       micListening: "À l'écoute — Pause l'arrête",
       micPaused: "En pause — Reprendre pour écouter",
       micNone: "pas de micro — tapez à la place",
+      micUnavailable: "le micro n'est pas disponible — vous pouvez écrire",
+      videoUnsupported: "ce navigateur ne peut pas afficher l'image en direct",
+      restarting: "redémarrage du navigateur…",
+      restartFailed: "rechargez la page pour continuer",
       micQueued: "en attente de la fin de ce tour",
       micSent: "envoyé, transcription…",
       micHearing: "j'écoute…",
@@ -281,6 +299,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Escuchando — Pausa lo detiene",
       micPaused: "En pausa — pulsa Reanudar para escuchar",
       micNone: "sin micrófono — escribe en su lugar",
+      micUnavailable: "el micrófono no está disponible — puedes escribir",
+      videoUnsupported: "este navegador no puede mostrar la imagen en vivo",
+      restarting: "reiniciando el navegador…",
+      restartFailed: "recarga la página para continuar",
       micQueued: "en cola hasta que termine este turno",
       micSent: "enviado, transcribiendo…",
       micHearing: "escuchando…",
@@ -335,6 +357,10 @@ export const LANGUAGES: Language[] = [
       micListening: "In ascolto — Pausa lo ferma",
       micPaused: "In pausa — premi Riprendi per ascoltare",
       micNone: "nessun microfono — scrivi invece",
+      micUnavailable: "il microfono non è disponibile — puoi scrivere",
+      videoUnsupported: "questo browser non può mostrare l'immagine dal vivo",
+      restarting: "riavvio del browser…",
+      restartFailed: "ricarica la pagina per continuare",
       micQueued: "in coda fino alla fine di questo turno",
       micSent: "inviato, trascrivo…",
       micHearing: "ascolto…",
@@ -389,6 +415,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Luistert — Pauze stopt het",
       micPaused: "Gepauzeerd — druk op Hervatten om te luisteren",
       micNone: "geen microfoon — typ in plaats daarvan",
+      micUnavailable: "de microfoon is niet beschikbaar — je kunt typen",
+      videoUnsupported: "deze browser kan het livebeeld niet tonen",
+      restarting: "browser wordt herstart…",
+      restartFailed: "herlaad de pagina om verder te gaan",
       micQueued: "in de wachtrij tot deze beurt klaar is",
       micSent: "verzonden, transcriberen…",
       micHearing: "luisteren…",
@@ -443,6 +473,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Słucha — Pauza to zatrzyma",
       micPaused: "Wstrzymane — naciśnij Wznów, aby słuchać",
       micNone: "brak mikrofonu — pisz zamiast tego",
+      micUnavailable: "mikrofon jest niedostępny — możesz pisać",
+      videoUnsupported: "ta przeglądarka nie pokaże obrazu na żywo",
+      restarting: "restartuję przeglądarkę…",
+      restartFailed: "odśwież stronę, aby kontynuować",
       micQueued: "w kolejce do końca tej tury",
       micSent: "wysłano, transkrybuję…",
       micHearing: "słucham…",
@@ -497,6 +531,10 @@ export const LANGUAGES: Language[] = [
       micListening: "Слушаю — пауза остановит",
       micPaused: "Пауза — нажмите «Продолжить», чтобы слушать",
       micNone: "нет микрофона — печатайте",
+      micUnavailable: "микрофон недоступен — можно печатать",
+      videoUnsupported: "этот браузер не может показать живое изображение",
+      restarting: "перезапускаю браузер…",
+      restartFailed: "перезагрузите страницу, чтобы продолжить",
       micQueued: "в очереди до конца этого хода",
       micSent: "отправлено, расшифровываю…",
       micHearing: "слушаю…",

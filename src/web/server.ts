@@ -1808,7 +1808,7 @@ async function recoverBrowser(reason: string): Promise<void> {
   recovering = true;
   ready = false;
   console.log(`browser lost: ${reason}; restarting`);
-  broadcast(JSON.stringify({ type: "status", message: `${reason} — restarting the browser` }));
+  broadcast(JSON.stringify({ type: "status", code: "restarting", message: `${reason} — restarting the browser` }));
   await session?.close().catch(() => {});
   session = null;
   page = null;
@@ -1829,7 +1829,13 @@ async function recoverBrowser(reason: string): Promise<void> {
     ready = false;
     const message = error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error);
     console.error(`browser restart failed: ${message}`);
-    broadcast(JSON.stringify({ type: "status", message: "the browser could not be restarted; reload the page" }));
+    broadcast(
+      JSON.stringify({
+        type: "status",
+        code: "restartFailed",
+        message: "the browser could not be restarted; reload the page",
+      }),
+    );
   } finally {
     recovering = false;
   }
