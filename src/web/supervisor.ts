@@ -64,9 +64,15 @@ type Child = {
 const FREE_GRACE_MS = 5_000;
 /** An ended demo held open on its "thanks" card can hand its slot over after this. */
 const ENDED_REUSE_MS = 30_000;
+/** A tab that never pressed Start keeps a browser only for this long. */
+const INTRO_REUSE_MS = Math.max(1_000, Number(process.env.INTRO_REUSE_MS ?? 60_000) || 60_000);
 /** Two misses in a row (each with its own timeout) is a hung engine, not a blip. */
 const HEALTH_MISSES = 2;
-const CHOICE_LIMITS: ChoiceLimits = { freeGraceMs: FREE_GRACE_MS, endedReuseMs: ENDED_REUSE_MS };
+const CHOICE_LIMITS: ChoiceLimits = {
+  freeGraceMs: FREE_GRACE_MS,
+  endedReuseMs: ENDED_REUSE_MS,
+  introReuseMs: INTRO_REUSE_MS,
+};
 
 const children = new Map<string, Child>();
 /** Spawned but not ready yet: the pid file and shutdown must see these too. */
@@ -115,6 +121,21 @@ function pipeLogs(child: Child): void {
   };
   void pump(child.proc.stdout as ReadableStream<Uint8Array>).catch(() => {});
   void pump(child.proc.stderr as ReadableStream<Uint8Array>).catch(() => {});
+}
+
+/** Keeps `child.state` honest between health polls: only session lines matter. */
+function noteState(child: Child, raw: string): void {
+  if (!raw.includes('"session"')) return;
+  try {
+    const message = JSON.parse(raw) as { type?: string; state?: string; session?: string };
+    const state = message.type === "session" ? message.state : message.type === "hello" ? message.session : undefined;
+    if (state !== "intro" && state !== "live" && state !== "ended") return;
+    child.state = state;
+    if (state === "ended") child.endedAt ??= Date.now();
+    else child.endedAt = null;
+  } catch {
+    // Not a message of ours: the page still gets the bytes untouched.
+  }
 }
 
 const healthOf = async (port: number): Promise<Health | null> =>
@@ -267,6 +288,9 @@ async function rebind(child: Child, id: string): Promise<boolean> {
     child.state = "intro";
     child.endedAt = null;
     child.lastSeen = Date.now();
+    // Born again for this visitor: an engine that spent an hour in the pool is
+    // not an "intro nobody started" the moment it is handed over.
+    child.bornAt = Date.now();
     children.set(id, child);
     console.log(`demo ${short(id)} reuses :${child.port} (was ${short(previous)})`);
     return true;
@@ -469,7 +493,11 @@ const server = Bun.serve<SocketData>({
       });
       upstream.addEventListener("message", (event) => {
         if (ws.readyState !== 1) return;
-        ws.send(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : (event.data as string));
+        const data = event.data;
+        // A polling lag here would let the pool offer a *live* demo as an empty
+        // card, so the session line is read on its way through.
+        if (typeof data === "string") noteState(child, data);
+        ws.send(data instanceof ArrayBuffer ? new Uint8Array(data) : (data as string));
       });
       upstream.addEventListener("error", () => {
         try {

@@ -50,7 +50,7 @@ describe("splitBudget", () => {
 const MINUTE = 60_000;
 const SEC = 1_000;
 const now = 1_000 * MINUTE;
-const choiceLimits: ChoiceLimits = { freeGraceMs: 5 * SEC, endedReuseMs: 30 * SEC };
+const choiceLimits: ChoiceLimits = { freeGraceMs: 5 * SEC, endedReuseMs: 30 * SEC, introReuseMs: 60 * SEC };
 const engine = (over: Partial<EngineFacts> = {}): EngineFacts => ({
   port: 4301,
   state: "intro",
@@ -132,6 +132,26 @@ describe("pickEngine", () => {
   test("a single-slot pool reuses its engine instead of refusing the visitor", () => {
     expect(pick([engine()], 1, 1)).toEqual({ kind: "reuse", ports: [4301] });
     expect(pick([engine({ viewers: 1, state: "live" })], 1, 1)).toEqual({ kind: "busy" });
+  });
+
+  test("a card nobody started is not a demo: its slot can be taken", () => {
+    const parked = engine({ state: "intro", viewers: 1, bornAt: now - 61 * SEC });
+    expect(pick([parked], 5)).toEqual({ kind: "reuse", ports: [4301] });
+    expect(pick([engine({ state: "intro", viewers: 1, bornAt: now - 30 * SEC })], 5)).toEqual({ kind: "busy" });
+  });
+
+  test("the oldest parked card goes first, and a finished demo goes before it", () => {
+    const parked = [
+      engine({ port: 4301, state: "intro", viewers: 1, bornAt: now - 90 * SEC }),
+      engine({ port: 4302, state: "intro", viewers: 1, bornAt: now - 70 * SEC }),
+    ];
+    expect(pick(parked, 5)).toEqual({ kind: "reuse", ports: [4301, 4302] });
+    const withEnded = [...parked, engine({ port: 4303, state: "ended", viewers: 1, endedAt: now - 40 * SEC })];
+    expect(pick(withEnded, 5)).toEqual({ kind: "reuse", ports: [4303] });
+  });
+
+  test("an unfinished demo is never taken for someone else", () => {
+    expect(pick([engine({ state: "live", viewers: 1, bornAt: now - 5 * MINUTE })], 5)).toEqual({ kind: "busy" });
   });
 
   test("the cap counts demos that are still starting", () => {

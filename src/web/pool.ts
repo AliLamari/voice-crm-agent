@@ -38,6 +38,8 @@ export type ChoiceLimits = {
   freeGraceMs: number;
   /** An ended demo hands its slot over once its thanks card has been up this long. */
   endedReuseMs: number;
+  /** A card nobody ever started is not a demo yet: a visitor may take it. */
+  introReuseMs: number;
 };
 
 /** Alive, unreserved and watched by nobody: free to be handed over. */
@@ -79,6 +81,19 @@ export function pickEngine(
     )
     .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
   if (ended.length) return { kind: "reuse", ports: ended.map((engine) => engine.port) };
+
+  // A tab parked on the start card holds a browser but no demo: taking it costs
+  // its visitor nothing, and five forgotten tabs must not lock everybody out.
+  const parked = engines
+    .filter(
+      (engine) =>
+        claimable(engine) &&
+        engine.state === "intro" &&
+        engine.viewers > 0 &&
+        now - engine.bornAt > limits.introReuseMs,
+    )
+    .sort((a, b) => a.bornAt - b.bornAt);
+  if (parked.length) return { kind: "reuse", ports: parked.map((engine) => engine.port) };
 
   return { kind: "busy" };
 }
