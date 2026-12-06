@@ -1220,14 +1220,14 @@ try {
         );
         // Told before any chunk arrives: the decoder has to exist first.
         ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
-        // The helper tab is opened after login, so it is normal for it to be
-        // missing when the first viewer connects. Only a helper that never
-        // arrives is a problem worth a line.
+        // The helper tab may still be starting. A technical line about it is
+        // ours to read, not the visitor's: the pill already says "waiting for
+        // browser" in their language until the first frame.
         if (!encoder) {
           setTimeout(() => {
-            if (encoder || ws.readyState !== 1) return;
-            ws.send(JSON.stringify({ type: "status", message: "encoder tab is not running" }));
-          }, 6_000);
+            if (encoder) return;
+            console.log("encoder tab still missing 15s after a viewer connected");
+          }, 15_000);
         }
         // A static page emits no screencast frames, so a new viewer would wait
         // for movement; seed one still image and let the encoder key on it.
@@ -1757,11 +1757,14 @@ async function init(): Promise<void> {
   ready = true;
   console.log(`streaming in ${Date.now() - started}ms`);
 
+  // The helper tab is a page of our own, so it does not need the CRM session:
+  // opening it before the login is what makes the first frame arrive while the
+  // visitor is still reading the card, instead of seconds later.
+  await openEncoderTab();
+
   const loginAt = Date.now();
   await loginOnce();
   console.log(`logged in in ${Date.now() - loginAt}ms: ${page.url()}`);
-
-  await openEncoderTab();
 }
 
 /**
