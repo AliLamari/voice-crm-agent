@@ -55,6 +55,8 @@ type Child = {
   sockets: Set<Viewer>;
   /** Reserved by a visitor while the engine is being reset for them. */
   claiming: boolean;
+  /** Consecutive /__health misses: a hung engine must not hold a slot forever. */
+  healthFails: number;
 };
 
 /** A closed tab is not reusable the instant its socket drops: a reload has the
@@ -62,6 +64,8 @@ type Child = {
 const FREE_GRACE_MS = 5_000;
 /** An ended demo held open on its "thanks" card can hand its slot over after this. */
 const ENDED_REUSE_MS = 30_000;
+/** Two misses in a row (each with its own timeout) is a hung engine, not a blip. */
+const HEALTH_MISSES = 2;
 const CHOICE_LIMITS: ChoiceLimits = { freeGraceMs: FREE_GRACE_MS, endedReuseMs: ENDED_REUSE_MS };
 
 const children = new Map<string, Child>();
@@ -155,6 +159,7 @@ async function spawn(id: string): Promise<Child | null> {
       viewers: 0,
       sockets: new Set(),
       claiming: false,
+      healthFails: 0,
     };
     spawned.set(id, child);
     void writePids();
@@ -331,7 +336,17 @@ setInterval(() => {
       continue;
     }
     void healthOf(child.port).then((health) => {
-      if (!health) return;
+      if (!health) {
+        child.healthFails += 1;
+        // Nothing answers: no endpoint, no viewers, no way back. `stop` frees
+        // the slot at once and kills a process that ignores both signals.
+        if (child.healthFails >= HEALTH_MISSES) {
+          console.log(`demo ${short(child.id)} hangs on :${child.port} (${child.healthFails} missed health checks), recycling`);
+          void stop(child);
+        }
+        return;
+      }
+      child.healthFails = 0;
       child.state = health.state;
       if (health.state === "ended") child.endedAt ??= now;
       else child.endedAt = null;
