@@ -531,6 +531,9 @@ function resetForPage(): void {
 /** The app's own Home, reached without reloading the whole CRM. */
 async function goHome(): Promise<void> {
   if (!ready || !session) return;
+  // Already there: a route change would repaint the dashboard for nothing.
+  const atHome = await session.page.evaluate(() => !location.hash).catch(() => false);
+  if (atHome) return;
   await openSection(session.page, "#").catch(() => {});
 }
 
