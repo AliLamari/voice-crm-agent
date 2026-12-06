@@ -281,7 +281,9 @@ take that browser, and the parked tab keeps its start card and gets a slot of
 its own when its visitor presses `Start`.
 
 `Start` and `End` both put the app on Home — a navigation, not a change of
-data. `End` otherwise touches the CRM in no way: the visitor's records, edits
+data. What Home looks like is the demo instance's own dashboard (stream, my
+activities, my cases, a calendar): a visitor may see a dashboard dominated by one
+dashlet, and that is the shared instance's layout, not something the demo sets. `End` otherwise touches the CRM in no way: the visitor's records, edits
 and deletions stay, because the CRM is one shared public demo that its host
 resets on its own schedule and undoing one visitor's work would also undo
 another's.
