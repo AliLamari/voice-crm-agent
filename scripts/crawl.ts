@@ -5,6 +5,7 @@ import { openRouterLlm, type Llm } from "../src/core/llm";
 import { config } from "../src/web/config";
 import { APP_URL, ensureLoggedIn, openSession } from "../src/web/crm/browser";
 import { captureSnapshot } from "../src/web/crm/snapshot";
+import { readNavigation } from "./nav";
 
 /**
  * Crawls the target app through its own UI and writes the map the agent uses to
@@ -49,27 +50,6 @@ type Section = {
 };
 
 const label = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** The navigation is the root of the map: every scope the visitor can reach. */
-async function readNavigation(page: Awaited<ReturnType<typeof openSession>>["page"]) {
-  const links = await page.evaluate(() =>
-    [...document.querySelectorAll("#navbar a[href^='#']")].map((anchor) => ({
-      label: (anchor.textContent ?? "").replace(/\s+/g, " ").trim(),
-      route: anchor.getAttribute("href") ?? "",
-    })),
-  );
-  const seen = new Set<string>();
-  const sections: { label: string; route: string }[] = [{ label: "Home", route: "#" }];
-  seen.add("#");
-  for (const link of links) {
-    // Dropdown parents point at "#", and the user menu links into a single
-    // record ("#User/view/1"); only bare "#Scope" routes are pages.
-    if (!/^#[A-Za-z][A-Za-z0-9]*$/.test(link.route) || !link.label || seen.has(link.route)) continue;
-    seen.add(link.route);
-    sections.push(link);
-  }
-  return sections;
-}
 
 /** Administration is a table of links, not navigation: its pages are sections too. */
 async function readAdminRoutes(
@@ -204,6 +184,7 @@ async function main(): Promise<void> {
   const failures: string[] = [];
   const sections: Record<string, Section> = {};
   const texts: Record<string, string> = {};
+  let navigation: Awaited<ReturnType<typeof readNavigation>> = { sections: [], groups: {} };
   // A previous map is the description cache: same text, same sentence, no call.
   const previous = await readFile(OUT, "utf8")
     .then((raw) => JSON.parse(raw) as { sections?: Record<string, Section> })
@@ -211,11 +192,13 @@ async function main(): Promise<void> {
 
   try {
     await ensureLoggedIn(page);
-    const navigation = await readNavigation(page);
+    navigation = await readNavigation(page);
     const admin = await readAdminRoutes(page);
-    console.log(`crawl: ${navigation.length} sections on the navigation, ${admin.length} in Administration`);
+    console.log(
+      `crawl: ${navigation.sections.length} sections on the navigation, ${Object.keys(navigation.groups).length} headings, ${admin.length} in Administration`,
+    );
 
-    for (const item of [...navigation, ...admin]) {
+    for (const item of [...navigation.sections, ...admin]) {
       const key = item.route === "#" ? "Home" : item.route.slice(1);
       const section: Section = { label: item.label, route: item.route };
       try {
@@ -275,6 +258,14 @@ async function main(): Promise<void> {
 
   const map = {
     app: { name: "EspoCRM", baseUrl: APP_URL, crawledAt: new Date().toISOString() },
+    // Menu headings are knowledge, not pages: kept next to the sections so a
+    // question about "Activities" is answered, not guessed.
+    groups: Object.fromEntries(
+      Object.entries(navigation.groups).map(([label, group]) => [
+        label,
+        { sections: group.sections, ...(group.parent ? { parent: group.parent } : {}) },
+      ]),
+    ),
     sections,
   };
   await mkdir("site", { recursive: true });

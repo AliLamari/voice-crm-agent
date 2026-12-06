@@ -9,6 +9,15 @@ import { readFileSync } from "node:fs";
 export type MapSection = { label: string; route: string; what?: string };
 export type SiteMap = Record<string, MapSection>;
 
+/**
+ * A heading in the app's own menu (Activities, Sales & Purchases). It is not a
+ * page and cannot be opened: it exists so "what is in Activities" is answered
+ * from the map instead of guessed from the section names.
+ */
+export type MapGroup = { label: string; sections: string[]; parent?: string };
+export type SiteGroups = Record<string, MapGroup>;
+export type SiteFile = { sections: SiteMap; groups: SiteGroups };
+
 /** Rejects a malformed file early instead of failing on the first turn. */
 export function parseSiteMap(raw: unknown): SiteMap {
   const sections = (raw as { sections?: unknown } | null)?.sections;
@@ -23,13 +32,48 @@ export function parseSiteMap(raw: unknown): SiteMap {
   return map;
 }
 
-export function loadSiteMap(path = "site/espocrm.json"): SiteMap | null {
+/**
+ * Menu headings from the same file. Unknown section keys are dropped: a group
+ * that names a page the map does not have would answer with a section the demo
+ * cannot open.
+ */
+export function parseSiteGroups(raw: unknown, sections: SiteMap): SiteGroups {
+  const source = (raw as { groups?: unknown } | null)?.groups;
+  if (!source || typeof source !== "object") return {};
+  const groups: SiteGroups = {};
+  for (const [label, value] of Object.entries(source as Record<string, unknown>)) {
+    const entry = value as { sections?: unknown; parent?: unknown };
+    const keys = Array.isArray(entry?.sections)
+      ? entry.sections.filter((key): key is string => typeof key === "string" && key in sections)
+      : [];
+    if (!keys.length) continue;
+    groups[label] = { label, sections: [...new Set(keys)] };
+    if (typeof entry.parent === "string") groups[label]!.parent = entry.parent;
+  }
+  // A parent that is not itself a group is noise, not a hierarchy.
+  for (const group of Object.values(groups)) {
+    if (group.parent && !groups[group.parent]) delete group.parent;
+  }
+  return groups;
+}
+
+export function parseSiteFile(raw: unknown): SiteFile {
+  const sections = parseSiteMap(raw);
+  return { sections, groups: parseSiteGroups(raw, sections) };
+}
+
+export function loadSiteFile(path = "site/espocrm.json"): SiteFile | null {
   try {
-    return parseSiteMap(JSON.parse(readFileSync(path, "utf8")));
+    return parseSiteFile(JSON.parse(readFileSync(path, "utf8")));
   } catch (error) {
     console.log(`site map not loaded: ${error instanceof Error ? error.message : error}`);
     return null;
   }
+}
+
+/** Sections only: the crawler scripts need nothing else. */
+export function loadSiteMap(path = "site/espocrm.json"): SiteMap | null {
+  return loadSiteFile(path)?.sections ?? null;
 }
 
 const normalize = (value: string) =>
@@ -128,3 +172,38 @@ export function sectionForRoute(map: SiteMap, route: string): { key: string; sec
 /** Names for a refusal message: enough to steer the model without a second call. */
 export const sectionLabels = (map: SiteMap): string[] =>
   [...new Set(Object.values(map).map((section) => section.label))].sort();
+
+/** A menu heading by name, the same way people say it ("activities"). */
+export function findGroup(groups: SiteGroups, query: string): MapGroup | null {
+  const wanted = normalize(query);
+  if (!wanted) return null;
+  const entries = Object.values(groups);
+  const exact = entries.find((group) => normalize(group.label) === wanted);
+  if (exact) return exact;
+  return entries.find((group) => singular(normalize(group.label)) === singular(wanted)) ?? null;
+}
+
+export function sectionsInGroup(groups: SiteGroups, map: SiteMap, label: string): MapSection[] {
+  const group = groups[label];
+  if (!group) return [];
+  return group.sections.map((key) => map[key]).filter((section): section is MapSection => Boolean(section));
+}
+
+/** The heading a section sits under, for an answer about the section itself. */
+export function groupFor(groups: SiteGroups, key: string): string | null {
+  return Object.values(groups).find((group) => group.sections.includes(key))?.label ?? null;
+}
+
+/**
+ * What the visitor can reach from the menu. Administration pages are left out:
+ * a refusal that lists fifty settings screens buries the four that matter.
+ */
+export const navLabels = (map: SiteMap, groups: SiteGroups): string[] =>
+  [
+    ...new Set([
+      ...Object.values(map)
+        .filter((section) => !section.route.startsWith("#Admin/"))
+        .map((section) => section.label),
+      ...Object.values(groups).map((group) => group.label),
+    ]),
+  ].sort();

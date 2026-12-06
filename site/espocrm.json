@@ -2601,5 +2601,93 @@
       "textHash": "34797366eb05",
       "what": "This admin screen lists subscription intervals such as 1 Month and 1 Year, where you can add new ones or save changes."
     }
+  },
+  "groups": {
+    "CRM": {
+      "sections": [
+        "Account",
+        "Contact",
+        "Lead",
+        "Opportunity"
+      ]
+    },
+    "Activities": {
+      "sections": [
+        "Email",
+        "Calendar",
+        "Meeting",
+        "Call",
+        "Task"
+      ]
+    },
+    "Support": {
+      "sections": [
+        "Case",
+        "KnowledgeBaseArticle"
+      ]
+    },
+    "Business": {
+      "sections": [
+        "Document"
+      ]
+    },
+    "Sales & Purchases": {
+      "sections": [
+        "Product",
+        "Quote",
+        "SalesOrder",
+        "Invoice",
+        "DeliveryOrder",
+        "ReturnOrder",
+        "CreditNote",
+        "Supplier",
+        "PurchaseOrder",
+        "ReceiptOrder",
+        "SupplierBill",
+        "SupplierCredit",
+        "PaymentEntry",
+        "PaymentRequest",
+        "Subscription",
+        "TransferOrder",
+        "InventoryAdjustment",
+        "Warehouse",
+        "InventoryNumber",
+        "InventoryTransaction"
+      ],
+      "parent": "Business"
+    },
+    "Marketing": {
+      "sections": [
+        "Campaign",
+        "TargetList"
+      ]
+    },
+    "Analytics": {
+      "sections": [
+        "Report"
+      ]
+    },
+    "Project Management": {
+      "sections": [
+        "Project",
+        "ProjectTask"
+      ]
+    },
+    "Organization": {
+      "sections": [
+        "User",
+        "Team",
+        "Stream",
+        "GlobalStream",
+        "WorkingTimeCalendar"
+      ]
+    },
+    "Automation": {
+      "sections": [
+        "Workflow",
+        "BpmnFlowchart",
+        "BpmnProcess"
+      ]
+    }
   }
 }

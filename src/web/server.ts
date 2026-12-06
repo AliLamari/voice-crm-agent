@@ -14,7 +14,17 @@ import { openSection } from "./crm/navigate";
 import { searchList } from "./crm/search";
 import { clickAction, confirmDialog, removeRecord, submitAction, typeInto, type SaveAnswer } from "./act";
 import { LANGUAGES, languageFor } from "./languages";
-import { findSection, loadSiteMap, resolveSection, searchSections, sectionForRoute, sectionLabels } from "./site/map";
+import {
+  findGroup,
+  findSection,
+  groupFor,
+  loadSiteFile,
+  navLabels,
+  resolveSection,
+  searchSections,
+  sectionForRoute,
+  sectionsInGroup,
+} from "./site/map";
 import { readScreen, recordName } from "./screen";
 import { suggestChips } from "./suggest";
 import { verifySaved } from "./verify";
@@ -493,8 +503,13 @@ async function resetBrowser(): Promise<void> {
 
 // The map is read once: it changes only when the crawler runs, and a turn must
 // not pay for a file read. Without it the agent simply cannot navigate.
-const siteMap = loadSiteMap();
-if (siteMap) console.log(`site map: ${Object.keys(siteMap).length} sections`);
+const site = loadSiteFile();
+const siteMap = site?.sections ?? null;
+// The menu's own headings: not pages, so they answer questions but never open.
+const siteGroups = site?.groups ?? {};
+if (siteMap) {
+  console.log(`site map: ${Object.keys(siteMap).length} sections, ${Object.keys(siteGroups).length} menu headings`);
+}
 if (!config.voice.tts || !config.voice.stt) {
   console.log(`speech: tts ${config.voice.tts ? "on" : "off"}, stt ${config.voice.stt ? "on" : "off"}`);
 }
@@ -611,7 +626,7 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
         if (!found) {
           return {
             ok: false,
-            content: `unknown section "${asked}". Known sections: ${sectionLabels(siteMap).join(", ")}`,
+            content: `unknown section "${asked}". Known sections and menu headings: ${navLabels(siteMap, siteGroups).join(", ")}`,
             log: `unknown section "${asked}"`,
           };
         }
@@ -735,11 +750,31 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
         }
         const asked = typeof args.name === "string" ? args.name : "";
         const exact = findSection(siteMap, asked);
+        // A page wins over a heading; then a heading, which has no page and is
+        // answered by naming the sections under it.
+        const group = exact ? null : findGroup(siteGroups, asked);
+        if (group) {
+          const sections = sectionsInGroup(siteGroups, siteMap, group.label);
+          return {
+            ok: true,
+            content: JSON_RESULT({
+              found: true,
+              group: group.label,
+              parent: group.parent ?? null,
+              sections: sections.map((section) => ({ name: section.label, about: section.what ?? null })),
+            }),
+            log: `looked up the ${group.label} group: ${sections.length} sections`,
+          };
+        }
         const matches = exact ? [exact] : searchSections(siteMap, asked);
         if (!matches.length) {
           return {
             ok: true,
-            content: JSON_RESULT({ found: false, sections: sectionLabels(siteMap) }),
+            content: JSON_RESULT({
+              found: false,
+              sections: navLabels(siteMap, siteGroups),
+              groups: Object.keys(siteGroups),
+            }),
             log: `no section matches "${asked}"`,
           };
         }
@@ -747,7 +782,11 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
           ok: true,
           content: JSON_RESULT({
             found: true,
-            sections: matches.map(({ section }) => ({ name: section.label, about: section.what ?? null })),
+            sections: matches.map(({ key, section }) => ({
+              name: section.label,
+              about: section.what ?? null,
+              ...(groupFor(siteGroups, key) ? { group: groupFor(siteGroups, key) } : {}),
+            })),
           }),
           log: `looked up ${matches.map(({ section }) => section.label).join(", ")}`,
         };

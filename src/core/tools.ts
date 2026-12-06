@@ -83,7 +83,7 @@ export const TOOL_SCHEMA = [
     function: {
       name: "lookupSection",
       description:
-        "Look up what a section of the app is for, from the site map. Use it for questions about parts you are not looking at (\"what do invoices do?\"). It does not read the screen.",
+        "Look up what a section of the app is for, from the site map, or what a menu heading contains (\"what is in Activities?\"). Use it for questions about parts you are not looking at. It does not read the screen.",
       parameters: {
         type: "object",
         properties: {
