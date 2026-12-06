@@ -426,23 +426,6 @@
       .ghost:disabled { opacity: 0.45; cursor: default; }
       .ghost:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
 
-      /* The end of the demo replaces the conversation, as in the reference. */
-      .done {
-        position: absolute;
-        inset: 61px 0 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 24px;
-        background: var(--card);
-        text-align: center;
-      }
-      .done[hidden] { display: none; }
-      .done h2 { margin: 0; font-size: 17px; font-weight: 600; }
-      .done p { margin: 0 0 12px; font-size: 12px; color: var(--ink-3); }
-
       .primary {
         font: inherit;
         font-size: 13px;
@@ -683,11 +666,6 @@
           </button>
           <button class="end" id="end" type="button" title="End the demo">End</button>
         </div>
-        <div class="done" id="done" hidden>
-          <h2 id="done-title">Thanks for your time</h2>
-          <p id="done-text">That is the end of the demo.</p>
-          <button class="primary" id="again" type="button">Start again</button>
-        </div>
       </aside>
     </main>
 
@@ -716,23 +694,36 @@
       const micButton = document.getElementById("mic");
       const sayInput = document.getElementById("say");
       const log = document.getElementById("log");
-      // One demo per browser: the id lives across reloads and tabs, so a reload
-      // returns to the visitor's own demo instead of someone else's transcript.
+      // One demo per tab: the id lives in sessionStorage, so a reload keeps the
+      // same warm engine while a second tab gets a demo of its own.
       const SESSION_KEY = "cedric-demo-session";
       const sessionId = (() => {
         try {
-          const saved = localStorage.getItem(SESSION_KEY);
+          const saved = sessionStorage.getItem(SESSION_KEY);
           // A corrupted id would be refused by the server and the page would
           // reconnect forever; a bad value is replaced, not trusted.
           if (saved && /^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
           const created = crypto.randomUUID();
-          localStorage.setItem(SESSION_KEY, created);
+          sessionStorage.setItem(SESSION_KEY, created);
           return created;
         } catch {
           // A browser that forbids storage still gets a demo, just not a resumable one.
           return crypto.randomUUID();
         }
       })();
+      // "This browser has had a demo already": only the card's wording depends
+      // on it, and it survives reloads and tabs on purpose.
+      const SEEN_KEY = "cedric-demo-seen";
+      let seen = (() => {
+        try {
+          return localStorage.getItem(SEEN_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
+      // The first socket of a page load starts a new visit; a reconnect after a
+      // dropped socket keeps the chat that is already on screen.
+      let firstConnect = true;
       // All five demos are taken: no point reconnecting every second.
       let busy = false;
       // The supervisor recycled this demo on purpose; only Start reconnects.
@@ -750,11 +741,7 @@
       const startButton = document.getElementById("start");
       const endButton = document.getElementById("end");
       const pauseButton = document.getElementById("pause");
-      const againButton = document.getElementById("again");
-      const donePanel = document.getElementById("done");
       const whoName = document.getElementById("who-name");
-      const doneTitle = document.getElementById("done-title");
-      const doneText = document.getElementById("done-text");
       const introBadge = document.getElementById("intro-badge");
       const introTitle = document.getElementById("intro-title");
       const introText = document.getElementById("intro-text");
@@ -925,22 +912,6 @@
         log.scrollTop = log.scrollHeight;
       }
 
-      /** The server owns the conversation; a late viewer gets it whole. */
-      function showHistory(message) {
-        const dots = typing;
-        // Detached while the log is rebuilt: insertBefore would throw.
-        typing = null;
-        log.replaceChildren();
-        for (const event of message.events) addEvent(event);
-        // A fresh session starts on the three openers; a resumed one keeps the
-        // chips the server last sent.
-        if (!message.events.length) showSuggest(openers);
-        if (dots) {
-          log.append(dots);
-          typing = dots;
-        }
-      }
-
       // While a turn runs the chat shows that something is happening, and the
       // composer stays usable-looking instead of silently dead.
       let typing = null;
@@ -1074,11 +1045,8 @@
         introBadge.textContent = t("introBadge");
         languageSelect.setAttribute("aria-label", t("language"));
         languageIntro.setAttribute("aria-label", t("language"));
-        startButton.textContent = t("start");
         introFine.textContent = t("introFine");
-        doneTitle.textContent = t("thanks");
-        doneText.textContent = t("done");
-        againButton.textContent = t("startAgain");
+        renderCard();
         endButton.textContent = t("end");
         endButton.title = t("endTitle");
         // The pill and the controls are painted from their own state; repaint
@@ -1229,16 +1197,35 @@
         noteDot.className = tone ? `dot ${tone}` : "dot";
       }
 
-      function applyPhase(next, { ended = false } = {}) {
+      function applyPhase(next) {
         phase = next;
         // A chosen line does not survive the session it was chosen for.
         if (next !== "live") pendingText = null;
         if (next !== "live") paused = false;
-        intro.hidden = next !== "intro";
-        donePanel.hidden = !ended;
+        // One card for every boundary: before the first Start, after End, after
+        // a reload, and after the demo was recycled. The wording depends on
+        // whether this browser has already had a demo, not on which boundary.
+        intro.hidden = next === "live";
+        if (next !== "live") {
+          // The chat belongs to the session it was written in: End and a reload
+          // start from an empty feed, not from the previous visitor's lines.
+          typing = null;
+          log.replaceChildren();
+          showSuggest(openers);
+          renderCard();
+        }
         // The pill describes the stream and stays "live" after End: the picture
         // really is live. The chat note is what says the demo has finished.
         applyControls();
+      }
+
+      /** First visit: "Start". A returning visitor: "thanks, start again". */
+      function renderCard() {
+        if (!languages.length) return;
+        introBadge.hidden = seen;
+        introTitle.textContent = seen ? t("thanks") : t("introTitle");
+        introText.textContent = seen ? t("done") : t("introText");
+        startButton.textContent = seen ? t("startAgain") : t("start");
       }
 
       /** The rail tells the truth about a missing key: no input, no dead sends. */
@@ -1595,6 +1582,12 @@
 
       /** Start works on a closed socket too: the demo may have been recycled. */
       function begin() {
+        try {
+          localStorage.setItem(SEEN_KEY, "1");
+        } catch {
+          // storage blocked: the card stays "first visit", nothing breaks
+        }
+        seen = true;
         if (busy) {
           busy = false;
           startButton.textContent = t("start");
@@ -1615,12 +1608,7 @@
       endButton.addEventListener("click", () => {
         send({ type: "end" });
         stopMic();
-        applyPhase("ended", { ended: true });
-      });
-
-      againButton.addEventListener("click", () => {
-        donePanel.hidden = true;
-        begin();
+        applyPhase("ended");
       });
 
       sayInput.addEventListener("keydown", (event) => {
@@ -1836,8 +1824,11 @@
           }
         }
         const ws = new WebSocket(
-          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?s=${encodeURIComponent(sessionId)}`,
+          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?s=${encodeURIComponent(sessionId)}${
+            firstConnect ? "&fresh=1" : ""
+          }`,
         );
+        firstConnect = false;
         socket = ws;
         ws.binaryType = "blob";
 
@@ -1893,11 +1884,10 @@
             // and offers one button, instead of a connect loop that never ends.
             busy = true;
             showState(t("busy"), "warn");
-            startButton.textContent = t("retry");
             chatNote.textContent = t("busy");
-            // The retry button lives on the intro card; on the done panel it
-            // would be invisible and the page would look frozen.
+            // The retry button lives on the start card and must be visible.
             applyPhase("intro");
+            startButton.textContent = t("retry");
           } else if (message.type === "hello") {
             viewport = message.viewport;
             // Speech needs the key; silence and a dead mic need an explanation.
@@ -1912,10 +1902,7 @@
             busy = false;
             // The server owns the session; a reload must show its real state
             // instead of an intro over an old transcript.
-            applyPhase(
-              message.session === "live" ? "live" : message.session === "ended" ? "ended" : "intro",
-              { ended: message.session === "ended" },
-            );
+            applyPhase(message.session === "live" ? "live" : message.session === "ended" ? "ended" : "intro");
             applyPreferredLanguage(message);
           } else if (message.type === "language") {
             syncLanguage(message.code);
@@ -1931,8 +1918,6 @@
             showSuggest(Array.isArray(message.chips) ? message.chips : []);
           } else if (message.type === "session") {
             applyPhase(message.state === "ended" ? "ended" : "live", { ended: message.state === "ended" });
-          } else if (message.type === "history") {
-            showHistory(message);
           } else if (message.type === "turn") {
             setTranscribing(false);
             setBusy(message.busy);

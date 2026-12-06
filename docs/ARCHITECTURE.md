@@ -291,9 +291,10 @@ Rules that keep the map honest:
 
 **As built.** One array in `server.ts`: `{ at: number; kind: "agent" | "user" |
 "tool" | "error"; text: string }`. Every append is broadcast as `type: "event"`,
-the last 200 are kept, and a viewer that connects mid-turn receives them as
-`type: "history"`. The chat is a projection of this array and nothing else, so
-no row reaches the page without a step behind it.
+and the last lines are kept for the suggestion model. Nothing is replayed: the
+chat is what the page has shown since it loaded, so a row never appears without
+a step behind it, and a reload begins with an empty feed. A socket that
+reconnects without a page load keeps the chat already on screen.
 
 **Design target, not built.** A structured event carrying state transitions,
 tool arguments and results, and draft revisions, plus a `--replay <file>` mode
@@ -614,8 +615,9 @@ same.
 **Voice off is the visitor's switch.** The avatar in the chat head sends
 `{ type: "mute" }`; the server drops the line before synthesis, so a muted demo
 costs no TTS and runs faster, while the words still land in the chat. The state
-lives on the server and rides in `hello`, so a reload keeps it; `Start` turns the
-voice back on, because a muted greeting reads as a broken demo.
+lives on the server and rides in `hello`, so a reconnect keeps it; a reload
+resets the local session and `Start` turns the voice back on, because a muted
+greeting reads as a broken demo.
 
 **Suggestions after a turn.** `suggest.ts` makes one small `response_format:
 json_object` call with a brief of the screen as it is now (section, kind,
@@ -707,11 +709,13 @@ is one process per visitor:
   routes `/ws?s=<id>` to that visitor's engine, and proxies the socket. It does
   not touch the CRM, the model or the video; it copies bytes between two
   loopback sockets.
-- **Identity.** The page keeps a random id in `localStorage`
-  (`cedric-demo-session`) and puts it on the socket. A reload and a second tab of
-  the same browser therefore resume the same demo, with its history; another
-  browser is another demo. This is what fixed the old "reload shows the previous
-  transcript" bug: the transcript was never wrong, it was somebody else's.
+- **Identity.** The page keeps a random id in `sessionStorage`
+  (`cedric-demo-session`) and puts it on the socket. A reload keeps the tab's warm
+  engine but starts a new visit: `&fresh=1` tells the engine to drop the
+  conversation, the draft and the event log, and to go Home. A second tab has its
+  own id and therefore its own demo; a reconnect without a page load carries no
+  `fresh` and keeps the session. A `generation` counter makes any turn still
+  running from the previous page refuse its tools and drop its lines.
 - **Isolation is total.** Each engine has its own Chromium (persistent profile
   per port, so the login stays warm), its own conversation, gate, language,
   events, screencast and encoder tab. A crash, a leaked timer or a runaway turn

@@ -252,13 +252,15 @@ is our own.
 ### 6.3 States
 
 Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
-conversation, `End` closes it and drops the draft, `Start again` is a new one. The
-session belongs to the visitor, not to the server: the page carries an id, so a
-reload or a second tab resumes the same demo with its chat, while another browser
-gets its own browser, chat and stream. `End` touches the CRM in no way: the
-visitor's records, edits and deletions stay, because the CRM is one shared public
-demo that its host resets on its own schedule and undoing one visitor's work
-would also undo another's.
+conversation, `End` closes it and drops the draft, `Start again` is a new one. A
+session is a *page*, not a browser: a reload starts a new visit with an empty
+chat and the app on Home, on the same warm browser, while a new tab is its own
+demo. A dropped socket that reconnects without reloading keeps the chat and the
+session. `Start` and `End` both put the app on Home — a navigation, not a change
+of data. `End` otherwise touches the CRM in no way: the visitor's records, edits
+and deletions stay, because the CRM is one shared public demo that its host
+resets on its own schedule and undoing one visitor's work would also undo
+another's.
 The **turn** inside a live session is
 `IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING →
 DONE` plus `INTERRUPTED` and `FAILED`, each transition logged with a timestamp.

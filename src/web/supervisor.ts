@@ -241,6 +241,8 @@ setInterval(() => {
 
 type SocketData = {
   id: string;
+  /** A page load, not a reconnect: the engine starts a new visit. */
+  fresh: boolean;
   child: Child | null;
   upstream: WebSocket | null;
   queue: (string | ArrayBuffer | Uint8Array)[];
@@ -259,7 +261,8 @@ const server = Bun.serve<SocketData>({
       if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response("forbidden", { status: 403 });
       const id = searchParams.get("s") ?? "";
       if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return new Response("session id required", { status: 400 });
-      if (upgrade.upgrade(request, { data: { id, child: null, upstream: null, queue: [] } })) return;
+      const fresh = searchParams.get("fresh") === "1";
+      if (upgrade.upgrade(request, { data: { id, fresh, child: null, upstream: null, queue: [] } })) return;
       return new Response("websocket upgrade failed", { status: 400 });
     }
 
@@ -303,7 +306,11 @@ const server = Bun.serve<SocketData>({
       }
       data.child = child;
       child.lastSeen = Date.now();
-      const upstream = new WebSocket(`ws://127.0.0.1:${child.port}/ws?token=${child.token}`);
+      // The engine must hear "this is a new page" itself; without it a reload
+      // resumes the session and a running turn lands in the new chat.
+      const upstream = new WebSocket(
+        `ws://127.0.0.1:${child.port}/ws?token=${child.token}${data.fresh ? "&fresh=1" : ""}`,
+      );
       upstream.binaryType = "arraybuffer";
       data.upstream = upstream;
       upstream.addEventListener("open", () => {

@@ -215,7 +215,11 @@ type EventKind = "agent" | "user" | "tool" | "error";
 type Event = { at: number; kind: EventKind; text: string };
 let events: Event[] = [];
 
-const history = () => JSON.stringify({ type: "history", events });
+// The chat lives on the page. A reload is a new visit, so nothing is replayed;
+// the model's own conversation is reset too (see resetForPage), and only the
+// chips still read the last lines of this session.
+let generation = 0;
+let turnGeneration = -1;
 
 // One login at a time. The keep-alive watchdog runs every 20 s and a cold
 // profile takes longer than that: two logins would navigate each other away and
@@ -467,6 +471,9 @@ async function startSession(): Promise<void> {
   // before the CRM session exists (that is what keeps the card alive while it
   // loads), so Start is where the wait belongs.
   await loginOnce().catch(() => {});
+  // A demo always begins at Home, whatever the previous page left open.
+  await goHome();
+  generation += 1;
   lastActiveAt = Date.now();
   // A new demo speaks: a muted voice left over from the last one would look
   // like a broken greeting.
@@ -477,7 +484,6 @@ async function startSession(): Promise<void> {
   conversation = freshConversation();
   events = [];
   sessionState = "live";
-  broadcast(history());
   broadcast(JSON.stringify({ type: "session", state: sessionState }));
   await emit("agent", currentLanguage().greeting);
 }
@@ -488,13 +494,43 @@ async function startSession(): Promise<void> {
  * it is one shared public demo whose records every visitor sees.
  */
 function endSession(): void {
+  generation += 1;
   sessionState = "ended";
   suggestSerial += 1;
   gate.close();
   conversation = freshConversation();
   events = [];
-  broadcast(history());
   broadcast(JSON.stringify({ type: "session", state: sessionState }));
+  // Back to the start of the app, not a change to it: the next visitor's page
+  // opens where a new demo begins.
+  void goHome();
+}
+
+/**
+ * A page was loaded (not a socket reconnect): the chat, the agent's context and
+ * the draft are gone, the session is back at the intro, and the app is Home.
+ * Anything still running from the previous page is invalidated by `generation`.
+ */
+function resetForPage(): void {
+  generation += 1;
+  sessionState = "intro";
+  suggestSerial += 1;
+  gate.close();
+  conversation = freshConversation();
+  events = [];
+  turnBusy = false;
+  speechMuted = false;
+  broadcast(JSON.stringify({ type: "mute", on: false }));
+  broadcast(JSON.stringify({ type: "turn", busy: false }));
+  broadcast(JSON.stringify({ type: "suggest", chips: [] }));
+  broadcast(JSON.stringify({ type: "session", state: sessionState }));
+  void goHome();
+}
+
+/** The app's own Home, reached without reloading the whole CRM. */
+async function goHome(): Promise<void> {
+  if (!ready || !session) return;
+  await openSection(session.page, "#").catch(() => {});
 }
 
 // The map is read once: it changes only when the crawler runs, and a turn must
@@ -602,6 +638,11 @@ async function pressSave(actionId: string): Promise<ToolOutcome> {
 }
 
 async function runTool(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+    // A page reload supersedes the turn that was running: its tools must not
+    // touch the fresh page.
+    if (turnGeneration !== generation) {
+      return { ok: false, content: "this turn was replaced by a page reload; nothing was done", log: "stale turn refused" };
+    }
     if (!ready || !session) {
       return { ok: false, content: "the browser is still starting", log: "the browser is still starting", as: "error" };
     }
@@ -985,6 +1026,8 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
   lease.claim(id, now);
 
   turnBusy = true;
+  const gen = generation;
+  turnGeneration = gen;
   lastActiveAt = Date.now();
   const started = Date.now();
   const agentLinesBefore = agentLines;
@@ -1011,7 +1054,9 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
       toolbox,
       messages: conversation,
       text: `${clean}\n\n(Answer in ${currentLanguage().name} only, even if this line is in another language.)`,
-      say: emit,
+      // Lines from a turn whose page is gone are dropped instead of landing in
+      // the new visit's chat.
+      say: (kind, text) => (gen === generation ? emit(kind, text) : Promise.resolve()),
     });
     daily.take(dayKey());
     saveUsage();
@@ -1022,17 +1067,19 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
     await emit("error", `agent failed: ${error instanceof Error ? error.message : String(error)}`);
     console.log(`turn failed ${Date.now() - started}ms`);
   } finally {
-    turnBusy = false;
-    broadcast(JSON.stringify({ type: "turn", busy: false }));
-    // A turn that ended without an answer line (a failure) still refreshed the
-    // screen; one that spoke already asked while speaking.
-    if (agentLines === agentLinesBefore) void publishSuggestions();
+    if (gen === generation) {
+      turnBusy = false;
+      broadcast(JSON.stringify({ type: "turn", busy: false }));
+      // A turn that ended without an answer line (a failure) still refreshed
+      // the screen; one that spoke already asked while speaking.
+      if (agentLines === agentLinesBefore) void publishSuggestions();
+    }
   }
 }
 
 let server: { stop: () => void };
 try {
-  server = Bun.serve<{ path: string }>({
+  server = Bun.serve<{ path: string; fresh?: boolean }>({
     port: PORT,
     // Loopback only: the stream shows a logged-in CRM, and a LAN socket would
     // let any other machine drive it. A tunnel (ssh -L or cloudflared) is the
@@ -1079,7 +1126,13 @@ try {
         if (!sameSite && !proxied && !ALLOWED_ORIGINS.has(origin)) {
           return new Response("forbidden", { status: 403 });
         }
-        if (upgrade.upgrade(request, { data: { path: pathname } })) return;
+        if (
+          upgrade.upgrade(request, {
+            data: { path: pathname, fresh: new URL(request.url).searchParams.get("fresh") === "1" },
+          })
+        ) {
+          return;
+        }
         return new Response("websocket upgrade failed", { status: 400 });
       }
 
@@ -1145,6 +1198,9 @@ try {
         clients.add(ws);
         connectionSeq += 1;
         connectionIds.set(ws, connectionSeq);
+        // A fresh page load starts a new visit; a reconnect keeps the session
+        // and the chat already on screen.
+        if (ws.data?.fresh) resetForPage();
         ws.send(
           JSON.stringify({
             type: "hello",
@@ -1161,8 +1217,6 @@ try {
             openers: currentLanguage().openers,
           }),
         );
-        // The conversation so far, so a late viewer is not shown an empty chat.
-        ws.send(history());
         // Told before any chunk arrives: the decoder has to exist first.
         ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
         // Without the helper tab nothing will ever arrive; say so instead of
@@ -1723,7 +1777,8 @@ async function recoverBrowser(reason: string): Promise<void> {
   gate.close();
   conversation = freshConversation();
   events = [];
-  broadcast(history());
+  // The browser came back; the page on screen keeps its chat, and the next
+  // Start resets it anyway.
   // The profile lock is released asynchronously; launching too early fails.
   await Bun.sleep(1500);
   try {
