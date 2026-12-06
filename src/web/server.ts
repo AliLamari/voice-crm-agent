@@ -216,6 +216,20 @@ let events: Event[] = [];
 
 const history = () => JSON.stringify({ type: "history", events });
 
+// One login at a time. The keep-alive watchdog runs every 20 s and a cold
+// profile takes longer than that: two logins would navigate each other away and
+// spin forever, which is exactly what a fresh per-visitor browser does.
+let loginInFlight = false;
+async function loginOnce(): Promise<void> {
+  if (loginInFlight) return;
+  loginInFlight = true;
+  try {
+    await ensureLoggedIn(requirePage());
+  } finally {
+    loginInFlight = false;
+  }
+}
+
 // Speech out. Lines are sent to every viewer and the run waits for the first
 // `spoken` ack, so narration and actions stay in step instead of drifting.
 const speech = { id: 0, warned: false };
@@ -395,7 +409,12 @@ const budget = new TurnBudget(config.voice.maxTurns, config.voice.turnsPerMinute
 const lease = new DriverLease(120_000);
 const daily = new DailyCounter(config.voice.dailyTurns);
 const dailyChars = new DailyCounter(config.voice.dailyChars);
-const USAGE_FILE = ".data/usage.json";
+// One file per demo instance when the supervisor runs several: a shared file
+// would have five processes overwriting each other's counters.
+const USAGE_FILE = process.env.VOICE_USAGE_FILE ?? ".data/usage.json";
+// Proves a socket comes from the supervisor, not from a page: the proxy has no
+// Origin header, and the instance binds loopback only.
+const DEMO_TOKEN = process.env.DEMO_TOKEN ?? "";
 
 // The speech detector ships with the app, not with a CDN: a review must not
 // depend on a third party answering. Only these files exist, so a crafted path
@@ -1048,16 +1067,32 @@ try {
     async fetch(request, upgrade) {
       const { pathname } = new URL(request.url);
 
-      if (pathname === "/ws") {
-        // Any open page could otherwise connect to this socket and act as the user.
-        const origin = request.headers.get("origin") ?? "";
-        if (!ALLOWED_ORIGINS.has(origin)) return new Response("forbidden", { status: 403 });
-        if (upgrade.upgrade(request, { data: { path: pathname } })) return;
-        return new Response("websocket upgrade failed", { status: 400 });
+      // The supervisor needs to know whether the browser is up and what the
+      // session is doing; both are loopback-only facts.
+      if (pathname === "/__health") {
+        return Response.json({ ok: true, ready, state: sessionState, clients: clients.size, busy: turnBusy });
       }
 
-      if (pathname === "/encode") {
-        if (!ALLOWED_ORIGINS.has(request.headers.get("origin") ?? "")) {
+      // Hand the shared CRM back and stop: called by the supervisor when a demo
+      // sits idle or its session ended, right before it kills this process.
+      if (pathname === "/__end" && request.method === "POST") {
+        if (DEMO_TOKEN && request.headers.get("x-demo-token") !== DEMO_TOKEN) {
+          return new Response("forbidden", { status: 403 });
+        }
+        endSession();
+        await resetting?.catch(() => {});
+        return Response.json({ ok: true, state: sessionState });
+      }
+
+      if (pathname === "/ws" || pathname === "/encode") {
+        // Any open page could otherwise connect to this socket and act as the
+        // user. The supervisor's proxy has no Origin; it carries the token.
+        const origin = request.headers.get("origin") ?? "";
+        const host = request.headers.get("host") ?? "";
+        const token = new URL(request.url).searchParams.get("token");
+        const sameSite = origin === `http://${host}` || origin === `https://${host}`;
+        const proxied = Boolean(DEMO_TOKEN) && token === DEMO_TOKEN;
+        if (!sameSite && !proxied && !ALLOWED_ORIGINS.has(origin)) {
           return new Response("forbidden", { status: 403 });
         }
         if (upgrade.upgrade(request, { data: { path: pathname } })) return;
@@ -1118,6 +1153,9 @@ try {
             }),
           );
           broadcast(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
+          // A viewer that connected while the helper was still starting is
+          // waiting for a keyframe; the encoder being up is not enough.
+          void seedEncoder();
           return;
         }
         clients.add(ws);
@@ -1675,7 +1713,7 @@ async function init(): Promise<void> {
   console.log(`streaming in ${Date.now() - started}ms`);
 
   const loginAt = Date.now();
-  await ensureLoggedIn(page);
+  await loginOnce();
   console.log(`logged in in ${Date.now() - loginAt}ms: ${page.url()}`);
 
   await openEncoderTab();
@@ -1761,7 +1799,7 @@ async function keepSession(): Promise<void> {
   const dropped = (await login.count().catch(() => 0)) > 0;
   if (!dropped) return;
   console.log("session dropped by the demo, logging in again");
-  await ensureLoggedIn(page).catch((error: Error) => console.log("re-login failed:", error.message));
+  await loginOnce().catch((error: Error) => console.log("re-login failed:", error.message));
 }
 
 setInterval(() => void keepSession(), 20_000);

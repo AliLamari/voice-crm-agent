@@ -82,19 +82,18 @@ export async function ensureLoggedIn(page: Page): Promise<void> {
   const login = page.getByRole("button", { name: /^login$/i });
   // The login screen appears after the app's own boot, so asking "is the button
   // there?" right after domcontentloaded is a race. Wait for whichever of the
-  // two states this session is in: the password field or the app shell.
-  await page
-    .locator("#field-password input, #navbar")
-    .first()
-    .waitFor({ state: "attached", timeout: 30_000 })
-    .catch(() => {});
+  // two states this session is in: the login form or the app shell.
+  await page.locator("#login-form, #navbar").first().waitFor({ state: "attached", timeout: 30_000 }).catch(() => {});
   if (await login.count()) {
-    // The demo fills the password from its own script; a non-empty field is the
-    // cheapest proof that the submit handler is bound, and clicking earlier is
-    // a silent no-op.
-    const filledAt = Date.now();
-    await waitForValue(page.locator("#field-password input").first(), 15_000);
-    console.log(`password pre-filled in ${Date.now() - filledAt}ms`);
+    // Old demos pre-fill a password input; the current one logs in with the
+    // username alone and keeps a hidden password field. Waiting for a value in a
+    // field that is not there cost a minute of every first login.
+    const password = page.locator("#field-password:not([type='hidden']), #field-password input:not([type='hidden'])").first();
+    if (await password.count()) {
+      const filledAt = Date.now();
+      await waitForValue(password, 15_000);
+      console.log(`password pre-filled in ${Date.now() - filledAt}ms`);
+    }
     await login.first().click();
   } else {
     console.log("session reused, no login needed");
