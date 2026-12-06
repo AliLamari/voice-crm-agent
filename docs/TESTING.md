@@ -1,6 +1,6 @@
 # Testing
 
-Four kinds of gate, each with one job. A failure should point at a kind, not at
+Five kinds of gate, each with one job. A failure should point at a kind, not at
 "the demo". Every gate spawns its own server and browser profile, so none of them
 fights the live demo; the ports are fixed on purpose (a leftover server is
 detected, not silently reused).
@@ -15,6 +15,7 @@ detected, not silently reused).
 | Agent (random) | `bun run fuzz --seed N` | seeded sessions of safe steps with per-turn invariants; the seed replays a failure | ~4 min, ~$0.01 |
 | Chips (live) | manual | after a turn the strip carries three lines about the current screen; on a create form they never invent names; a failed call clears the strip instead of showing the old screen's chips | ~1 min |
 | Voice | `bun run voice` | TTS → STT → agent turn → spoken reply, using real audio over the WebSocket the microphone uses | ~1 min, ~$0.03 |
+| Sessions | `bun run chaos` | its own supervisor with short pool timers: a tab closed mid-turn, an inherited engine's defaults, a dropped socket, five parked cards with a sixth visitor, five live demos and a sixth that waits for a freed slot and starts by itself; a tab duplicated with the same storage gets its own demo | ~4 min, one model turn, ~$0.01 |
 
 ## What the invariants are
 

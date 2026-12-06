@@ -138,6 +138,13 @@ thing the browser demands — it unlocks sound and asks for the microphone — s
 everything after it is hands-free. The card is not where actions live: the
 first thing to press is `Start`.
 
+The same card says when every slot is taken: **All demos are busy**, one line
+about the five demos running, and one button that retries and counts down to
+the next attempt — the page also retries by itself, and a `Start` pressed in the
+meantime starts the demo the moment a slot frees. While the picture has no frame
+yet (the first seconds after `Start`, or a reconnecting socket) the frame shows
+a quiet spinner instead of an empty box; it disappears on the first frame.
+
 Two regions:
 
 - **The CRM itself**, streaming live into a rounded card on the left. It is the
@@ -211,8 +218,8 @@ Two regions:
   text still works while it is off. **Pause** (two bars → triangle) stops the
   whole conversation — microphone closed, the agent cut off mid-sentence, the
   composer disabled — until Resume. **End** finishes the demo: the conversation
-  is wiped, the browser returns to Home, and every record this session created
-  is removed from the CRM. The suggestion strip is always one row: longer lines
+  is wiped and the browser returns to Home, while the CRM is left exactly as it
+  is — the demo instance is shared and resets on its own schedule. The suggestion strip is always one row: longer lines
   scroll sideways, with a fade only at the edge that hides something, and the
   wheel moves it when the pointer is over it. While the next set is written the
   strip shows empty shimmering pills, and it is hidden while paused.
@@ -252,12 +259,25 @@ is our own.
 ### 6.3 States
 
 Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
-conversation, `End` closes it and drops the draft, `Start again` is a new one. A
-session is a *page*, not a browser: a reload starts a new visit with an empty
-chat and the app on Home, on the same warm browser, while a new tab is its own
-demo. A dropped socket that reconnects without reloading keeps the chat and the
-session. `Start` and `End` both put the app on Home — a navigation, not a change
-of data. `End` otherwise touches the CRM in no way: the visitor's records, edits
+conversation, `End` closes it and drops the draft, `Start again` is a new one.
+Everything a visit had — chat, draft, the agent's context, a muted voice, the
+app's page — belongs to that visit; a new one starts from the plain card and
+defaults. A session is a *page*, not a browser: a reload starts a new visit with
+an empty chat and the app on Home, on the same warm browser. A dropped socket
+that reconnects without reloading keeps the chat and the session. A new tab is
+its own demo, and so is a tab duplicated with the first one's storage: the
+second tab is moved to a browser of its own instead of sharing the first one's
+chat, voice and screen.
+
+Five visitors can run at once. The sixth sees **All demos are busy** on the same
+card, with a retry that counts down and a page that keeps trying; a `Start`
+pressed while waiting starts the demo as soon as a slot frees. A card nobody
+ever started is not a demo: when every slot is taken, a visitor arriving may
+take that browser, and the parked tab keeps its start card and gets a slot of
+its own when its visitor presses `Start`.
+
+`Start` and `End` both put the app on Home — a navigation, not a change of
+data. `End` otherwise touches the CRM in no way: the visitor's records, edits
 and deletions stay, because the CRM is one shared public demo that its host
 resets on its own schedule and undoing one visitor's work would also undo
 another's.
@@ -272,7 +292,9 @@ The mic is one state for the whole session, not a per-turn toggle: off at
 1. No record is created or changed without an explicit confirmation in the
    current turn; a settings page applies the change the visitor asked for through
    its own Save.
-2. One browser session per visitor's demo; one action at a time.
+2. One browser session per visitor's demo and one viewer per browser: no two
+   tabs ever see or drive the same demo, and no visit inherits another's chat,
+   draft, language or voice.
 3. Every step re-reads the live page before acting. The map never substitutes
    for the page: no blind clicking.
 4. Success means the saved record was re-opened and its fields compared. A
@@ -468,6 +490,14 @@ Next, in order:
   cover the browser's microphone capture, VAD or barge-in; those stay manual.
   See `docs/TESTING.md` for what each gate covers and what it does not.
 
+- `bun run chaos` — the session gate: starts its own supervisor on a spare port
+  with short pool timers (an intro card ages in 3 s) and runs the handovers a
+  real visitor can cause — closing a tab mid-turn, inheriting a recycled engine,
+  dropping the socket, five parked cards with a sixth visitor, five real demos
+  and a sixth that must wait for a freed slot and then start by itself. Every
+  scenario presses real buttons; a failure prints the pool's log. Exit code 1 if
+  any of them fails. Costs one model turn (the "which page is open" check) and
+  needs no manual setup.
 - `bun run typecheck` — types.
 - `bun run smoke` — the gate for the display/input layer: drives a real click and
   a real wheel gesture, exits non-zero unless every check passes (frames, frame

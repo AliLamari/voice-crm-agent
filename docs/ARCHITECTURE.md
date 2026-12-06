@@ -720,37 +720,73 @@ is one process per visitor:
 - **Identity.** The page keeps a random id in `sessionStorage`
   (`cedric-demo-session`) and puts it on the socket. A reload keeps the tab's warm
   engine but starts a new visit: `&fresh=1` tells the engine to drop the
-  conversation, the draft and the event log, and to go Home. A second tab has its
-  own id and therefore its own demo; a reconnect without a page load carries no
-  `fresh` and keeps the session. A `generation` counter makes any turn still
-  running from the previous page refuse its tools and drop its lines.
+  conversation, the draft and the event log, reset the engine's activity clock
+  and go Home. A reconnect without a page load carries no `fresh` and keeps the
+  session. A `generation` counter makes any turn still running from the previous
+  page refuse its tools and drop its lines, and `startSession` re-checks it after
+  its own awaits, so a Start meant for the old page can neither switch the new
+  one to `live` nor greet into it.
+- **One viewer per engine.** A duplicated tab copies `sessionStorage`, so it can
+  arrive with an id that already has a viewer. The supervisor never attaches it:
+  it answers `{type:"reassign", id:<new>}` and closes with `4002`; the page stores
+  the new id and connects as a new visit, while the tab that already had the demo
+  notices nothing. A reload looks the same on the wire, so the supervisor gives
+  the old socket 300 ms before deciding the id is taken (measured: 21 reloads in
+  a row, zero reassignments). Two viewers would mean doubled speech, two chats in
+  one browser and one lease shared by two pages.
+- **Pool.** A visitor is placed by `pickEngine` in `pool.ts`, a pure function with
+  a table test: a warm engine nobody watches (after a 5 s grace, so a reload keeps
+  its engine and a closed tab frees it), else a new process while
+  `children + starting < MAX_SESSIONS`, else an ended demo whose thanks card has
+  been up for 30 s, else a card nobody ever started (over 60 s: its visitor has
+  nothing to lose), else `{type:"busy"}`. Handing an engine over is `POST
+  /__reset`: a local reset and Home in the same browser, no Chromium launch and no
+  login (measured: `hello` in 33 ms against 645 ms cold). `rebind` gives the
+  engine a new id, a new `bornAt`, and the reset gives it a new activity clock, so
+  no timer from the previous visitor can end the new one's demo early.
+- **State is read, not polled.** `child.state` is taken from the `session` line as
+  it passes through the proxy, not only from the 15 s `/__health` poll: a stale
+  `intro` would let the pool hand a demo someone is speaking to to the next
+  visitor, and would delay "ended" reuse by a quarter of a minute.
 - **Isolation is total.** Each engine has its own Chromium (persistent profile
   per port, so the login stays warm), its own conversation, gate, language,
   events, screencast and encoder tab. A crash, a leaked timer or a runaway turn
   cannot reach another demo.
-- **Limits.** `MAX_SESSIONS` (default 5) bounds simultaneous engines; a visitor
-  beyond it gets `{type:"busy"}` and one retry button instead of a spinner. A
-  demo with no viewer is stopped after `IDLE_MINUTES` (10); an ended one after
-  two minutes even with the tab open, so a finished demo frees its slot. Stopping
-  calls the engine's `POST /__end` (a local goodbye: drop the conversation and
-  the draft) and then kills the process. Nothing is changed in the CRM — not on
-  End, not on a recycle — because it is one shared public demo.
-- **Wallet.** Each engine gets `1/MAX_SESSIONS` of the daily turns and characters
-  (`VOICE_DAILY_*` passed by the supervisor) and its own usage file, so five
-  processes cannot overwrite one ledger and one visitor cannot spend the day for
-  everybody. The split is a ceiling per demo, not a shared counter.
+- **Limits.** `MAX_SESSIONS` (default 5) bounds simultaneous engines. Beyond it
+  the card says so, retries on a 10 s countdown, and a `Start` pressed while
+  waiting is honoured when a slot frees. A demo with no viewer is stopped after
+  `IDLE_MINUTES` (10); an ended one after two minutes even with the tab open; a
+  card nobody started after 15 minutes; a tab left open with no turn for 30
+  minutes. An
+  engine that misses two health checks in a row is hung, not busy: `stop` frees
+  its slot at once and SIGKILLs the process after its own timeouts. Stopping
+  calls `POST /__end` (a local goodbye: drop the conversation and the draft) and
+  then kills the process. Nothing is changed in the CRM — not on End, not on a
+  recycle — because it is one shared public demo.
+- **Wallet.** Each engine gets `max(1, floor(total / MAX_SESSIONS))` of the daily
+  turns and characters (`VOICE_DAILY_*` passed by the supervisor) and its own
+  usage file, so five processes cannot overwrite one ledger and one visitor
+  cannot spend the day for everybody. The shares can never add up to more than
+  the day; the supervisor prints them at boot. The split is a ceiling per demo,
+  not a shared counter.
 - **Cost.** One Chromium per *active* demo — a visitor who never presses Start
   still gets a warm engine (the socket opens on page load) but nothing is shared.
   Measured cold start: engine ready in ~0.6 s, app shell in ~2.5 s on this
   network; a warm profile is the same order. Five engines is the memory ceiling
   the box is sized for; typical concurrency is below one.
 - **What is still shared.** The CRM itself: one Espo instance, one demo account,
-  so records created by one visitor appear in another's list. `End` deletes only
-  the records that demo created. True data isolation would be a tenant per
-  visitor and is a separate decision, not something this layer can fake.
+  so records created by one visitor appear in another's list. `End` deletes
+  nothing: it wipes the visit, not the app. True data isolation would be a tenant
+  per visitor and is a separate decision, not something this layer can fake.
 - **Internal surface.** Each engine answers `GET /__health` (ready, session
-  state, viewers) and `POST /__end` (guarded by `DEMO_TOKEN`), both bound to
-  loopback.
+  state, viewers) and `POST /__end` and `POST /__reset` (guarded by
+  `DEMO_TOKEN`), all bound to loopback.
+- **The gate.** `bun run chaos` (`scripts/session-chaos.ts`) runs the four
+  handovers against a supervisor of its own on `:4181` with engines from `:4401`
+  and a 3 s intro window (`DEMO_FIRST_PORT`, `INTRO_REUSE_MS`): a tab closed
+  mid-turn, a recycled engine's defaults, a dropped socket, five parked cards
+  with a sixth visitor, and five live demos plus a sixth that waits and starts
+  itself. Each scenario gets a fresh pool and its own log.
 
 ## 13. Modules
 
@@ -758,6 +794,8 @@ is one process per visitor:
 src/web/            the foundation: transport, the CRM adapter, our own page
   supervisor.ts       one demo per visitor: spawns an engine per session,
                       proxies /ws, recycles idle demos, splits the wallet
+  pool.ts             the pool's decisions as pure functions: who gets the next
+                      visitor, when to recycle, how to split the day
   server.ts           one demo engine: HTTP + WebSocket + screencast + input
   crm/browser.ts      Chromium session, profile, login, page-level rules
   crm/snapshot.ts     the draft's fields for the confirmation gate
@@ -794,6 +832,7 @@ scripts/
   flow.ts             the end-to-end drill
   snapshot.ts         the CRM adapter gate
   measure.ts          the transport measurements
+  session-chaos.ts    the session gate: handovers, drops, the busy card
 site/espocrm.json    the map, committed (36 KB)
 tests/              gate.test.ts, agent.test.ts, limits.test.ts (synthetic, no network)
 ```
