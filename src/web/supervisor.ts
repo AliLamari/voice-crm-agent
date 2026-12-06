@@ -37,6 +37,9 @@ const LIMITS = {
   introMs: INTRO_MINUTES * 60_000,
 };
 
+type Viewer = { close(code?: number, reason?: string): void };
+type ChildState = "intro" | "live" | "ended" | "unknown";
+
 type Child = {
   id: string;
   port: number;
@@ -45,7 +48,20 @@ type Child = {
   lastSeen: number;
   bornAt: number;
   endedAt: number | null;
+  /** What the engine last reported; drives eviction and reuse. */
+  state: ChildState;
+  /** Proxied viewers. One slot = one user: zero here means the slot is free. */
+  viewers: number;
+  sockets: Set<Viewer>;
+  /** Reserved by a visitor while the engine is being reset for them. */
+  claiming: boolean;
 };
+
+/** A closed tab is not reusable the instant its socket drops: a reload has the
+ * same shape, and stealing the engine from under it would restart its page. */
+const FREE_GRACE_MS = 5_000;
+/** An ended demo held open on its "thanks" card can hand its slot over after this. */
+const ENDED_REUSE_MS = 30_000;
 
 const children = new Map<string, Child>();
 /** Spawned but not ready yet: the pid file and shutdown must see these too. */
@@ -126,7 +142,19 @@ async function spawn(id: string): Promise<Child | null> {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const child: Child = { id, port, token, proc, lastSeen: Date.now(), bornAt: Date.now(), endedAt: null };
+    const child: Child = {
+      id,
+      port,
+      token,
+      proc,
+      lastSeen: Date.now(),
+      bornAt: Date.now(),
+      endedAt: null,
+      state: "intro",
+      viewers: 0,
+      sockets: new Set(),
+      claiming: false,
+    };
     spawned.set(id, child);
     void writePids();
     pipeLogs(child);
@@ -172,15 +200,96 @@ async function ensure(id: string): Promise<Child | null> {
   }
   const pending = starting.get(id);
   if (pending) return pending;
-  const job = spawn(id).finally(() => starting.delete(id));
+  const job = allocate(id).finally(() => starting.delete(id));
   starting.set(id, job);
   return job;
+}
+
+/**
+ * One slot, one user. A warm engine with no viewer is handed to the next
+ * visitor (reset to Home, new local session) before a new browser is started;
+ * an ended demo still on its thanks card can do the same after a grace period.
+ * A new process is the last resort, and "busy" the last.
+ */
+async function allocate(id: string): Promise<Child | null> {
+  const now = Date.now();
+  const free = [...children.values()]
+    .filter(
+      (child) =>
+        child.proc.exitCode === null &&
+        !child.claiming &&
+        !stopping.has(child) &&
+        child.viewers === 0 &&
+        now - child.lastSeen > FREE_GRACE_MS,
+    )
+    .sort((a, b) => a.lastSeen - b.lastSeen);
+  for (const child of free) {
+    if (await rebind(child, id)) return child;
+  }
+
+  if (fits(children.size + starting.size, MAX_SESSIONS)) return spawn(id);
+
+  const ended = [...children.values()]
+    .filter(
+      (child) =>
+        child.proc.exitCode === null &&
+        !child.claiming &&
+        !stopping.has(child) &&
+        child.state === "ended" &&
+        child.endedAt !== null &&
+        now - child.endedAt > ENDED_REUSE_MS,
+    )
+    .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))[0];
+  if (ended && (await rebind(ended, id))) return ended;
+  return null;
+}
+
+/** Gives an existing engine to a new visitor: drop its local session, go Home. */
+async function rebind(child: Child, id: string): Promise<boolean> {
+  child.claiming = true;
+  const previous = child.id;
+  try {
+    for (const socket of child.sockets) {
+      try {
+        socket.close(4001, "demo reused");
+      } catch {
+        // already closed
+      }
+    }
+    child.sockets.clear();
+    child.viewers = 0;
+    const response = await fetch(`http://127.0.0.1:${child.port}/__reset`, {
+      method: "POST",
+      headers: { "x-demo-token": child.token },
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (!response?.ok) return false;
+    children.delete(previous);
+    child.id = id;
+    child.state = "intro";
+    child.endedAt = null;
+    child.lastSeen = Date.now();
+    children.set(id, child);
+    console.log(`demo ${short(id)} reuses :${child.port} (was ${short(previous)})`);
+    return true;
+  } finally {
+    child.claiming = false;
+  }
 }
 
 /** Gives the CRM back (the engine deletes what this demo created), then kills it. */
 async function stop(child: Child): Promise<void> {
   if (stopping.has(child)) return;
   stopping.add(child);
+  for (const socket of child.sockets) {
+    try {
+      socket.close(4001, "demo stopped");
+    } catch {
+      // already closed
+    }
+  }
+  child.sockets.clear();
+  child.viewers = 0;
   children.delete(child.id);
   spawned.delete(child.id);
   try {
@@ -230,6 +339,7 @@ setInterval(() => {
     }
     void healthOf(child.port).then((health) => {
       if (!health) return;
+      child.state = health.state;
       if (health.state === "ended") child.endedAt ??= now;
       else child.endedAt = null;
       if (health.clients > 0) child.lastSeen = now;
@@ -307,6 +417,8 @@ const server = Bun.serve<SocketData>({
         return;
       }
       data.child = child;
+      child.sockets.add(ws);
+      child.viewers = child.sockets.size;
       child.lastSeen = Date.now();
       // The engine must hear "this is a new page" itself; without it a reload
       // resumes the session and a running turn lands in the new chat.
@@ -358,7 +470,11 @@ const server = Bun.serve<SocketData>({
       else if (ws.data.queue.length < 200) ws.data.queue.push(raw as string | ArrayBuffer | Uint8Array);
     },
     close(ws) {
-      if (ws.data.child) ws.data.child.lastSeen = Date.now();
+      if (ws.data.child) {
+        ws.data.child.sockets.delete(ws);
+        ws.data.child.viewers = ws.data.child.sockets.size;
+        ws.data.child.lastSeen = Date.now();
+      }
       try {
         ws.data.upstream?.close();
       } catch {

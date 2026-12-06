@@ -24,6 +24,8 @@ export type UiStrings = {
   disconnected: string;
   /** Every demo slot is taken; one button offers another try. */
   busy: string;
+  busyTitle: string;
+  busyText: string;
   retry: string;
   /** The line under "Assistant". */
   ready: string;
@@ -93,6 +95,8 @@ export const LANGUAGES: Language[] = [
       waiting: "waiting for browser",
       disconnected: "disconnected — reconnecting",
       busy: "all demos are busy — try again in a minute",
+      busyTitle: "All demos are busy",
+      busyText: "All five demos are running right now. This page will take the next free slot on its own.",
       retry: "Try again",
       ready: "ready when you are",
       finished: "demo finished",
@@ -145,6 +149,8 @@ export const LANGUAGES: Language[] = [
       waiting: "warte auf Browser",
       disconnected: "getrennt — verbinde neu",
       busy: "alle Demos sind belegt — versuch es in einer Minute noch einmal",
+      busyTitle: "Alle Demos sind belegt",
+      busyText: "Alle fünf Demos laufen gerade. Diese Seite übernimmt automatisch den nächsten freien Platz.",
       retry: "Nochmal versuchen",
       ready: "bereit, wenn du es bist",
       finished: "Demo beendet",
@@ -197,6 +203,8 @@ export const LANGUAGES: Language[] = [
       waiting: "en attente du navigateur",
       disconnected: "déconnecté — reconnexion",
       busy: "toutes les démos sont occupées — réessayez dans une minute",
+      busyTitle: "Toutes les démos sont occupées",
+      busyText: "Les cinq démos sont en cours. Cette page prendra automatiquement la prochaine place libre.",
       retry: "Réessayer",
       ready: "prêt quand vous l'êtes",
       finished: "démo terminée",
@@ -249,6 +257,8 @@ export const LANGUAGES: Language[] = [
       waiting: "esperando al navegador",
       disconnected: "desconectado — reconectando",
       busy: "todas las demos están ocupadas — inténtalo en un minuto",
+      busyTitle: "Todas las demos están ocupadas",
+      busyText: "Las cinco demos están en marcha. Esta página tomará sola el siguiente hueco libre.",
       retry: "Reintentar",
       ready: "listo cuando quieras",
       finished: "demo terminada",
@@ -301,6 +311,8 @@ export const LANGUAGES: Language[] = [
       waiting: "attendo il browser",
       disconnected: "disconnesso — riconnessione",
       busy: "tutte le demo sono occupate — riprova tra un minuto",
+      busyTitle: "Tutte le demo sono occupate",
+      busyText: "Tutte e cinque le demo sono in corso. Questa pagina prenderà da sola il prossimo posto libero.",
       retry: "Riprova",
       ready: "pronto quando vuoi",
       finished: "demo terminata",
@@ -353,6 +365,8 @@ export const LANGUAGES: Language[] = [
       waiting: "wachten op browser",
       disconnected: "verbinding weg — opnieuw verbinden",
       busy: "alle demo's zijn bezet — probeer het over een minuut opnieuw",
+      busyTitle: "Alle demo's zijn bezet",
+      busyText: "Alle vijf demo's zijn bezet. Deze pagina neemt vanzelf de eerstvolgende vrije plek.",
       retry: "Opnieuw proberen",
       ready: "klaar wanneer jij het bent",
       finished: "demo afgelopen",
@@ -405,6 +419,8 @@ export const LANGUAGES: Language[] = [
       waiting: "czekam na przeglądarkę",
       disconnected: "rozłączono — ponowne łączenie",
       busy: "wszystkie dema są zajęte — spróbuj ponownie za minutę",
+      busyTitle: "Wszystkie dema są zajęte",
+      busyText: "Wszystkie pięć dem jest w użyciu. Ta strona sama zajmie następne wolne miejsce.",
       retry: "Spróbuj ponownie",
       ready: "gotowe, gdy chcesz",
       finished: "demo zakończone",
@@ -457,6 +473,8 @@ export const LANGUAGES: Language[] = [
       waiting: "жду браузер",
       disconnected: "нет связи — переподключаюсь",
       busy: "все демо заняты — попробуйте через минуту",
+      busyTitle: "Все демо заняты",
+      busyText: "Все пять демо сейчас идут. Эта страница сама займёт следующее освободившееся место.",
       retry: "Попробовать снова",
       ready: "готов, когда вы готовы",
       finished: "демо завершено",

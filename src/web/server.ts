@@ -1110,6 +1110,16 @@ try {
         });
       }
 
+      // Hand this engine to the next visitor: the same browser, a new local
+      // session. The supervisor rebinds the id and proxies the new page here.
+      if (pathname === "/__reset" && request.method === "POST") {
+        if (!DEMO_TOKEN || request.headers.get("x-demo-token") !== DEMO_TOKEN) {
+          return new Response("forbidden", { status: 403 });
+        }
+        resetForPage();
+        return Response.json({ ok: true, state: sessionState });
+      }
+
       // Close the local demo before the supervisor kills this process: no CRM
       // request is made, the browser is simply about to go away.
       if (pathname === "/__end" && request.method === "POST") {

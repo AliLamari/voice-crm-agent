@@ -742,6 +742,14 @@
       let closedByServer = false;
       // A Start pressed while the socket was closed runs once it opens.
       let startAfterOpen = false;
+      // A Start is on its way to the server: a hello that still says "intro"
+      // was made before it arrived and must not put the card back.
+      let pendingStart = false;
+      // Busy is a state with its own card and its own slow retry, not a broken
+      // connection that reconnects every second.
+      let retryTimer = 0;
+      let retryIn = 0;
+      let retryDelay = 10;
       const chatNote = document.getElementById("chat-note");
       const noteDot = document.getElementById("note-dot");
       const voiceButton = document.getElementById("voice");
@@ -1255,11 +1263,45 @@
        */
       function renderCard() {
         if (!languages.length) return;
+        if (phase === "busy") {
+          introBadge.hidden = true;
+          introTitle.textContent = t("busyTitle");
+          introText.textContent = t("busyText");
+          startButton.textContent = retryIn > 0 ? `${t("retry")} (${retryIn})` : t("retry");
+          return;
+        }
         const thanks = phase === "ended";
         introBadge.hidden = thanks;
         introTitle.textContent = thanks ? t("thanks") : t("introTitle");
         introText.textContent = thanks ? t("done") : t("introText");
         startButton.textContent = thanks ? t("startAgain") : t("start");
+      }
+
+      /** A polite wait: one retry every ten seconds, with the seconds on the button. */
+      function scheduleRetry() {
+        clearInterval(retryTimer);
+        retryIn = retryDelay;
+        renderCard();
+        retryTimer = setInterval(() => {
+          retryIn -= 1;
+          if (retryIn > 0) {
+            renderCard();
+            return;
+          }
+          clearInterval(retryTimer);
+          retryIn = 0;
+          if (!busy) return;
+          // The intent to start survives the wait: the visitor already pressed
+          // Start, so a granted slot begins the demo instead of asking again.
+          busy = false;
+          startAfterOpen = pendingStart;
+          connect();
+        }, 1000);
+      }
+
+      function clearRetry() {
+        clearInterval(retryTimer);
+        retryIn = 0;
       }
 
       /** The rail tells the truth about a missing key: no input, no dead sends. */
@@ -1616,13 +1658,24 @@
 
       /** Start works on a closed socket too: the demo may have been recycled. */
       function begin() {
+        pendingStart = true;
         if (busy) {
+          // An explicit retry with intent: ask for a slot now, start on arrival.
           busy = false;
-          startButton.textContent = t("start");
-        }
-        if (!socket || socket.readyState !== 1) {
+          clearRetry();
           startAfterOpen = true;
           connect();
+          return;
+        }
+        if (!socket || socket.readyState === 3) {
+          startAfterOpen = true;
+          connect();
+          return;
+        }
+        if (socket.readyState === 0) {
+          // Already connecting: do not replace the socket, just send Start when
+          // it opens. A second socket here was a source of lost starts.
+          startAfterOpen = true;
           return;
         }
         send({ type: "start" });
@@ -1862,6 +1915,8 @@
 
         ws.onopen = () => {
           closedByServer = false;
+          busy = false;
+          clearRetry();
           showState(t("waiting"), "wait");
           // The stored choice goes out before the app answers anything: a
           // visitor who clicks Start while the demo is still warming up must
@@ -1914,14 +1969,12 @@
           } else if (message.type === "status") {
             showState(message.message, "down");
           } else if (message.type === "busy") {
-            // The supervisor refuses before any demo exists: the page says so
-            // and offers one button, instead of a connect loop that never ends.
+            // Every slot is genuinely in use. Say so on the card, slowly retry,
+            // and never dress it up as a disconnected socket.
             busy = true;
-            showState(t("busy"), "warn");
-            chatNote.textContent = t("busy");
-            // The retry button lives on the start card and must be visible.
-            applyPhase("intro");
-            startButton.textContent = t("retry");
+            showState(t("busyTitle"), "warn");
+            applyPhase("busy");
+            scheduleRetry();
           } else if (message.type === "hello") {
             document.body.classList.add("ready");
             viewport = message.viewport;
@@ -1935,9 +1988,14 @@
             syncLanguage(message.language);
             if (Array.isArray(message.openers) && message.openers.length) openers = message.openers;
             busy = false;
-            // The server owns the session; a reload must show its real state
-            // instead of an intro over an old transcript.
-            applyPhase(message.session === "live" ? "live" : message.session === "ended" ? "ended" : "intro");
+            clearRetry();
+            // The server owns the session, but a hello made before our Start
+            // arrived still says "intro": that must not undo the click.
+            const staleIntro = message.session === "intro" && (pendingStart || phase === "live");
+            if (!staleIntro) {
+              applyPhase(message.session === "live" ? "live" : message.session === "ended" ? "ended" : "intro");
+            }
+            if (message.session !== "intro") pendingStart = false;
             applyPreferredLanguage(message);
           } else if (message.type === "language") {
             syncLanguage(message.code);
@@ -1952,7 +2010,13 @@
           } else if (message.type === "suggest") {
             showSuggest(Array.isArray(message.chips) ? message.chips : []);
           } else if (message.type === "session") {
-            applyPhase(message.state === "ended" ? "ended" : "live", { ended: message.state === "ended" });
+            if (message.state === "intro" && (pendingStart || phase === "live")) {
+              // A reset that crossed our Start on the wire; the start is newer.
+            } else {
+              pendingStart = message.state === "live" ? false : pendingStart;
+              applyPhase(message.state === "ended" ? "ended" : message.state === "live" ? "live" : "intro");
+            }
+            if (message.state !== "intro") pendingStart = false;
           } else if (message.type === "turn") {
             setTranscribing(false);
             setBusy(message.busy);
