@@ -29,7 +29,8 @@ const INTRO_MINUTES = 15;
 const PORT = config.port;
 const ALLOWED_ORIGINS = config.allowedOrigins;
 const SERVER = "src/web/server.ts";
-const FIRST_PORT = 4301;
+/** Tests run a second supervisor: it must not fight the dev one for ports. */
+const FIRST_PORT = Number(process.env.DEMO_FIRST_PORT ?? 4301) || 4301;
 const LIMITS = {
   idleMs: IDLE_MINUTES * 60_000,
   endedMs: ENDED_MINUTES * 60_000,
