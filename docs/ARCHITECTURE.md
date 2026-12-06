@@ -443,14 +443,13 @@ type GateState = {
   until that arm exists, and after the click it proves the record is gone by
   searching the list for its label — the record's old URL still renders a stale
   view, so the URL proves nothing.
-- The gate binds consent for the *agent*. `End` is the visitor's own click, so
-  the server removes the records this session created without asking again: the
-  saved ids sit in a session map, and after the goodbye it deletes each one,
-  leaves Home on screen, and logs any record it could not remove. A new `Start`
-  waits for that cleanup, so the two never drive the browser at once. An
-  **edited** record is saved but never enters that map — the tool notes whether
-  the form sat on `/view/` before saving, so End cannot delete demo data someone
-  merely changed.
+- The gate binds consent for the *agent*. `End` is the visitor's own click, and
+  it is deliberately local: the chat is wiped, the conversation and draft are
+  dropped, and the CRM is left exactly as the visitor left it. No delete, no
+  navigation, no cleanup. The CRM is one shared public demo whose data every
+  visitor sees and whose host resets it on its own schedule; undoing a visitor's
+  work at End would also undo somebody else's, and a demo that quietly deletes
+  records is worse than one that leaves them.
 
 ## 8. Tools
 
@@ -715,14 +714,15 @@ is one process per visitor:
   transcript" bug: the transcript was never wrong, it was somebody else's.
 - **Isolation is total.** Each engine has its own Chromium (persistent profile
   per port, so the login stays warm), its own conversation, gate, language,
-  events, `created` set, screencast and encoder tab. A crash, a leaked timer or a
-  runaway turn cannot reach another demo.
+  events, screencast and encoder tab. A crash, a leaked timer or a runaway turn
+  cannot reach another demo.
 - **Limits.** `MAX_SESSIONS` (default 5) bounds simultaneous engines; a visitor
   beyond it gets `{type:"busy"}` and one retry button instead of a spinner. A
   demo with no viewer is stopped after `IDLE_MINUTES` (10); an ended one after
   two minutes even with the tab open, so a finished demo frees its slot. Stopping
-  calls the engine's `POST /__end`, which deletes the records that demo created
-  and returns the CRM to Home before the process is killed.
+  calls the engine's `POST /__end` (a local goodbye: drop the conversation and
+  the draft) and then kills the process. Nothing is changed in the CRM — not on
+  End, not on a recycle — because it is one shared public demo.
 - **Wallet.** Each engine gets `1/MAX_SESSIONS` of the daily turns and characters
   (`VOICE_DAILY_*` passed by the supervisor) and its own usage file, so five
   processes cannot overwrite one ledger and one visitor cannot spend the day for

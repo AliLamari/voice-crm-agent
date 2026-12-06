@@ -252,13 +252,13 @@ is our own.
 ### 6.3 States
 
 Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
-conversation, `End` closes it, drops the draft, returns the CRM to Home and
-deletes the records this session created, `Start again` is a new one. The session
-belongs to the visitor, not to the server: the page carries an id, so a reload or
-a second tab resumes the same demo with its chat, while another browser gets its
-own browser, chat and stream. The CRM account is shared, so records one visitor
-creates can appear in another's list; `End` removes only the ones that demo
-created.
+conversation, `End` closes it and drops the draft, `Start again` is a new one. The
+session belongs to the visitor, not to the server: the page carries an id, so a
+reload or a second tab resumes the same demo with its chat, while another browser
+gets its own browser, chat and stream. `End` touches the CRM in no way: the
+visitor's records, edits and deletions stay, because the CRM is one shared public
+demo that its host resets on its own schedule and undoing one visitor's work
+would also undo another's.
 The **turn** inside a live session is
 `IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING →
 DONE` plus `INTERRUPTED` and `FAILED`, each transition logged with a timestamp.
@@ -479,8 +479,8 @@ Next, in order:
 - **Mic** in the field switches the input only (grey off, green listening, amber
   hearing); typing keeps working with it off. **Pause** stops everything —
   listening, speech and the composer — and becomes **Resume** (a triangle).
-  **End** closes the demo and leaves it as it was: chat wiped, CRM back on Home,
-  this session's records deleted.
+  **End** closes the local demo: chat wiped, session over, the CRM left exactly
+  as it is.
 - **Mic** in the composer (needs `OPENROUTER_API_KEY` and a secure page): click
   once, speak one sentence, and the words appear as a bubble on the right within
   a few seconds (736–1182 ms of that is transcription; the rest is the VAD tail

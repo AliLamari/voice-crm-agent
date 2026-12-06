@@ -456,15 +456,13 @@ let sessionState: SessionState = "intro";
 /** Last turn or start, so an abandoned open tab still has a hard cap. */
 let lastActiveAt = Date.now();
 
-// Records this demo created, so End can hand the shared CRM back as it found it.
-const created = new Map<string, string>();
-// End cleans up in the background; a new start waits for it to finish.
-let resetting: Promise<void> | null = null;
+// End is a local event. The CRM is a shared public demo that resets on its own
+// schedule: what a visitor created or removed there is theirs to leave behind,
+// and cleaning it up would undo somebody else's demo as well.
 
 /** Start or restart: a fresh conversation, and the agent speaks first. */
 async function startSession(): Promise<void> {
   if (sessionState === "live") return;
-  if (resetting) await resetting;
   // The greeting must not be spoken into a login page: the engine reports ready
   // before the CRM session exists (that is what keeps the card alive while it
   // loads), so Start is where the wait belongs.
@@ -477,7 +475,6 @@ async function startSession(): Promise<void> {
   broadcast(JSON.stringify({ type: "mute", on: false }));
   gate.close();
   conversation = freshConversation();
-  created.clear();
   events = [];
   sessionState = "live";
   broadcast(history());
@@ -485,7 +482,11 @@ async function startSession(): Promise<void> {
   await emit("agent", currentLanguage().greeting);
 }
 
-/** End: the demo is over, and nothing of it survives into the next start. */
+/**
+ * End: the demo is over locally, and nothing of it survives into the next
+ * start. The CRM is deliberately untouched — no deletes, no navigation — because
+ * it is one shared public demo whose records every visitor sees.
+ */
 function endSession(): void {
   sessionState = "ended";
   suggestSerial += 1;
@@ -494,32 +495,6 @@ function endSession(): void {
   events = [];
   broadcast(history());
   broadcast(JSON.stringify({ type: "session", state: sessionState }));
-  resetting = resetBrowser().finally(() => {
-    resetting = null;
-  });
-}
-
-/**
- * Leaves the demo as it was: the shared CRM back on Home and every record this
- * session created removed. End is the user's own click, so this is the yes; the
- * gate's per-record consent is for the agent, not for closing the demo. A failed
- * delete is reported and skipped — the visitor is already done, and turning End
- * into an error page would be worse than one stale record.
- */
-async function resetBrowser(): Promise<void> {
-  const records = [...created];
-  created.clear();
-  if (!ready || !session) return;
-  const page = session.page;
-  try {
-    for (const [id, url] of records) {
-      const removed = await removeRecord(page, id, url);
-      if (!removed.ok) console.log(`end: ${id} not removed: ${removed.message}`);
-    }
-    await openSection(page, "#Home");
-  } catch (error) {
-    console.log(`end: cleanup stopped: ${error instanceof Error ? error.message : String(error)}`);
-  }
 }
 
 // The map is read once: it changes only when the crawler runs, and a turn must
@@ -579,9 +554,6 @@ function saveResult(
     };
   }
   gate.saved(id, answer.url);
-  // Only a record this session created is ours to delete at End: an edited
-  // record belongs to the demo and was there before.
-  if (!options.editing) created.set(id, answer.url);
   // The chat says what was saved, not its id: "saved Anna Weber", and for a
   // nameless draft "saved a contact".
   const kind = (/\/([A-Za-z]+)\/view\//.exec(answer.url)?.[1] ?? "record").toLowerCase();
@@ -872,7 +844,6 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
             ...(broken ? { as: "error" as const } : {}),
           };
         }
-        created.delete(id);
         return {
           ok: true,
           content: JSON_RESULT({ removed: true, id }),
@@ -1085,8 +1056,8 @@ try {
         });
       }
 
-      // Hand the shared CRM back and stop: called by the supervisor when a demo
-      // sits idle or its session ended, right before it kills this process.
+      // Close the local demo before the supervisor kills this process: no CRM
+      // request is made, the browser is simply about to go away.
       if (pathname === "/__end" && request.method === "POST") {
         // Always token-guarded: without a token this route is not offered at
         // all, so a stray page cannot POST a demo's records away in dev.
@@ -1094,7 +1065,6 @@ try {
           return new Response("forbidden", { status: 403 });
         }
         endSession();
-        await resetting?.catch(() => {});
         return Response.json({ ok: true, state: sessionState });
       }
 
