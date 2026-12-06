@@ -561,6 +561,37 @@ detail view URL carries the record id (`#<Scope>/view/<id>`); the gate stores
 that URL and `verify` reloads it. A value that is not shown is reported as
 missing, never assumed.
 
+## 9b. The pointer layer
+
+`crm/pointer.ts` draws the agent's hand and the visitor's hover frame **inside
+the CRM page**, not on our canvas. The screencast streams whatever the page
+shows, so one DOM element is all it takes: no pixel work, no second coordinate
+system to keep in sync, and the same pixels at every canvas size.
+
+- **The arrow.** `installLayer` appends one fixed `#agent-pointer` host
+  (`pointer-events: none`, `z-index: 2147483647`) with an SVG arrow, a ring and a
+  ripple. It is installed lazily before each action, so a Backbone repaint or a
+  full reload cannot leave the page without it. `pointAt` scrolls the target into
+  view, reads its box, and animates the arrow there in ~300 ms
+  (`requestAnimationFrame` with an ease-out and a timer floor for a parked page).
+  `clickWithPointer` points, fires the ripple, then lets Playwright click.
+- **The hover frame.** `installHover` adds the same script through
+  `context.addInitScript`, so every document the CRM loads has it. A capture-phase
+  `pointermove` finds the nearest pressable ancestor (`a[href]`, `button`,
+  `[role=button]`, `[data-action]`, form controls), paints one fixed frame around
+  it and nothing else. Scrolling and resizing redraw the frame while it is up.
+- **The hand cursor.** The page cannot reach our socket, so the flip is a CDP
+  binding: `context.exposeBinding("__agentHover", …)` is called only when the
+  state changes, and the server broadcasts `{ type: "cursor", shape }`; the panel
+  sets `canvas.style.cursor`. Movement costs nothing.
+- **`highlight(target)`** rings a handle or a menu item for ~6 s with the same
+  frame; it resolves the target through the same handle check as every action and
+  refuses a target that is not on the current screen.
+- **Off by default.** `CRM_POINTER=1` is set by the demo supervisor only. Gates
+  (`tour`, `flow`, `chaos`, `scenarios`) run without it. Measured cost with it on:
+  a board-row click 439 ms versus 109 ms without (one 300 ms glide), a section
+  change +293 ms.
+
 ## 10. Voice
 
 Verified against OpenRouter docs (STT/TTS guides, fetched 2026-12-03).

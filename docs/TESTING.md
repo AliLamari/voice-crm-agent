@@ -10,7 +10,7 @@ detected, not silently reused).
 | Synthetic | `bun test` | gate revisions, yes/no table, limits, prompt-echo filter, tool loop with a stubbed model, chip filtering — no network, no browser | free |
 | Engine | `bun run flow` | create → correct → save → reopen → compare; a Case with a picked Account; delete both and prove they left the list; validation refusal; cancel leaves no record | ~2 min |
 | Engine | `bun run snapshot` | the contact form's fields are present, unique and editable (EspoCRM adapter gate) | free |
-| Engine | `bun run tour` | every section in the map opens, reads, searches a token that cannot exist, clears, creates → fills required → cancels, then opens the first row and reads the record | ~12 min |
+| Engine | `bun run tour` | every section in the map opens from a fresh page, reads, searches a token that cannot exist, clears, creates → fills required → cancels, then opens the first row and reads the record. `--only <section>` runs one of them; `FIELD_TRACE=1` prints where each field's handle sits | ~14 min |
 | Agent (text) | `bun run scenarios` | guide, read, search, correction, one hero save + verify, session start/end | ~6 min, ~$0.02 |
 | Agent (random) | `bun run fuzz --seed N` | seeded sessions of safe steps with per-turn invariants; the seed replays a failure | ~4 min, ~$0.01 |
 | Chips (live) | manual | after a turn the strip carries three lines about the current screen; on a create form they never invent names; a failed call clears the strip instead of showing the old screen's chips | ~1 min |
@@ -44,6 +44,11 @@ DOM truth: field values, list rows, record URL.
 - **Lookups with nothing to pick.** `tour` fills required enums and lookups
   (first option, first existing record) and saves nothing; when a picker has no
   records at all it reports `skipped Flowchart: no records` instead of failing.
+- **The pointer layer.** The arrow, the click wave, the hover frame and the
+  `highlight` ring are on only in the demo engine (`CRM_POINTER=1`), so no gate
+  sees them by design. Checked by eye on a live turn and by frames taken from the
+  canvas, plus the timing stated in ARCHITECTURE §9b; a regression shows up as a
+  missing arrow in the picture, not as a failed assertion.
 - **Bulk actions.** Forbidden by product invariant, so no gate triggers them.
   Deleting is covered: `flow` and `scenarios` remove what they created, under an
   explicit yes given by the gate itself.

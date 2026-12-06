@@ -260,6 +260,23 @@ is our own.
 - The agent never claims success it has not verified. If verification fails, it
   says what it sees.
 
+### 6.2b Pointing — the arrow, the frame and "where is X"
+
+Everything the visitor sees of the agent's own hand is drawn **inside the CRM
+page**, so it is part of the streamed picture at any canvas size:
+
+- Before every click, typing and section change the arrow glides to the target
+  (~300 ms) and only then does the action happen; a click leaves a short green
+  wave. The arrow is a plain black pointer with a white outline — no name tag.
+- Whatever the **visitor's own mouse** is over that can be pressed gets a thin
+  green frame and a faint fill, and the panel's cursor becomes a hand. A field,
+  a link, a card and a menu item all count; nothing else does.
+- "Where is the table?" is answered with the same frame, held for about six
+  seconds, then it fades on its own. The agent says where it is in one sentence;
+  it never answers that it cannot show something.
+- The layer never intercepts input (`pointer-events: none`, top z-index) and is
+  on only in the demo: the gates run without it, so their timings do not change.
+
 ### 6.3 States
 
 Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
@@ -292,6 +309,9 @@ The **turn** inside a live session is
 DONE` plus `INTERRUPTED` and `FAILED`, each transition logged with a timestamp.
 The mic is one state for the whole session, not a per-turn toggle: off at
 `intro`, on after `Start`, toggled by its button, off at `End` and while paused.
+While paused the chat carries one quiet line — "paused — press Resume to
+continue" — with a `Resume` chip that ends the pause; the line is removed when
+the pause ends and never repeats twice.
 
 ## 7. Invariants
 
@@ -339,6 +359,7 @@ The mic is one state for the whole session, not a per-turn toggle: off at
 | `remove()` | Remove the record that is open — only after a yes for that exact record; then prove it left the list | built |
 | `searchList(query)` | Type into the list's own filter and read what matches; a plain word is retried as `*word*`, because the app's filter matches from the start of the value; empty clears it | built |
 | `lookupSection(name)` | What a section is for, from the site map | built |
+| `highlight(target)` | Ring a handle or a menu item for ~6 s and hold it there: the answer to "where is X?". Refuses a target that is not on screen | built |
 
 Each tool validates arguments, has a timeout, and returns a typed result:
 `{ ok: true, value }` or `{ ok: false, code, message }`. Typing into a form
@@ -434,7 +455,7 @@ Executable definition of done for the finished prototype. Items 1–9 pass today
 src/
   web/
     server.ts        HTTP, WebSocket, screencast, input, turn wiring
-    crm/             EspoCRM adapter: session, snapshot, actions
+    crm/             EspoCRM adapter: session, snapshot, actions, pointer
     site/            map loader and live page reads            (next)
     public/          our page: the card, the chat, the composer, the mic
   core/              agent loop, gate, tool contracts, prompt, limits
