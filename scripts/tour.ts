@@ -8,12 +8,14 @@
  * fields that cannot be typed (lookups, pickers) are reported, not failed: the
  * engine cannot invent a value there.
  *
- * Usage: `bun run tour [--limit N]`; exits non-zero if any section fails.
+ * Usage: `bun run tour [--limit N] [--only <section>]`; exits non-zero if any
+ * section fails. `FIELD_TRACE=1` prints where each required field's handle sits,
+ * which is the only way to tell a stale view from a real one.
  */
 import type { Page } from "playwright";
 
 import { clickAction, typeInto } from "../src/web/act";
-import { ensureLoggedIn, openSession } from "../src/web/crm/browser";
+import { APP_URL, ensureLoggedIn, openSession } from "../src/web/crm/browser";
 import { openSection } from "../src/web/crm/navigate";
 import { searchList } from "../src/web/crm/search";
 import { readScreen, type Screen } from "../src/web/screen";
@@ -30,9 +32,15 @@ if (!map) {
   process.exit(1);
 }
 
-const limitArg = process.argv.indexOf("--limit");
-const limit = limitArg > -1 ? Number(process.argv[limitArg + 1]) : Number.POSITIVE_INFINITY;
-const sections = Object.entries(map).slice(0, Number.isFinite(limit) ? limit : undefined);
+const argValue = (name: string): string => {
+  const at = process.argv.indexOf(name);
+  return at > -1 ? (process.argv[at + 1] ?? "") : "";
+};
+const limit = Number(argValue("--limit")) || Number.POSITIVE_INFINITY;
+const only = argValue("--only").toLowerCase();
+const sections = Object.entries(map)
+  .filter(([key]) => !only || key.toLowerCase().includes(only))
+  .slice(0, Number.isFinite(limit) ? limit : undefined);
 const stamp = Date.now();
 
 /** A value the field can hold and the CRM will not reject later. */
@@ -67,6 +75,28 @@ async function fillRequired(page: Page, form: Screen): Promise<{ filled: string[
       skipped.push(`${field.label}:${field.type}`);
       continue;
     }
+    if (process.env.FIELD_TRACE === "1") {
+      const info = await page
+        .evaluate((id) => {
+          const element = document.querySelector(`[data-agent-handle="${id}"]`) as HTMLElement | null;
+          if (!element) return { found: false };
+          const rect = element.getBoundingClientRect();
+          const chain: string[] = [];
+          let node: Element | null = element;
+          for (let depth = 0; depth < 8 && node; depth += 1) {
+            const style = getComputedStyle(node);
+            const cls = (node.className || "").toString().split(" ").filter(Boolean).slice(0, 2).join(".");
+            chain.push(
+              `${node.tagName.toLowerCase()}${cls ? `.${cls}` : ""}${style.display === "none" ? "[none]" : ""}:${(node as HTMLElement).offsetWidth}`,
+            );
+            node = node.parentElement;
+          }
+          return { found: true, rect: [Math.round(rect.width), Math.round(rect.height)], chain };
+        }, field.id)
+        .catch(() => null);
+      console.log(`  TRACE ${field.id}.${field.name} (${field.label}) ${JSON.stringify(info)}`);
+    }
+
     // An enum or a lookup is not invented: take its first option or first
     // existing record, which is what a person would do with an empty draft.
     const typed = await typeInto(
@@ -134,6 +164,14 @@ try {
     let ok = true;
 
     try {
+      // A fresh document per section. Espo keeps the previous view — a
+      // half-filled create form, a closed filter menu — long enough for the next
+      // section to be read as that leftover; one full run failed nine system
+      // sections on a "Board" field that belonged to a Project form. A reload
+      // costs about a second and removes that whole class of failure.
+      await page.goto(APP_URL, { waitUntil: "domcontentloaded" });
+      await page.locator("#navbar").first().waitFor({ state: "attached", timeout: 20_000 });
+
       const opened = await openSection(page, section.route);
       if (!opened.ok) throw new Error(`open: ${opened.message}`);
       await page.waitForTimeout(900);
