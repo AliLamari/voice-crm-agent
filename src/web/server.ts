@@ -188,7 +188,7 @@ const requestKeyframe = () => encoder?.send(JSON.stringify({ type: "keyframe" })
 
 /** One still image into the encoder, so a viewer sees something without motion. */
 async function seedEncoder(): Promise<void> {
-  if (!encoder) return;
+  if (!encoder || !appReady) return;
   // Asked first: the still has to be encoded as a key, and the next live frame is
   // then a delta against it. Sending the still first made it a delta that a
   // viewer who just connected had nothing to reference.
@@ -205,6 +205,9 @@ let page: Page | null = null;
 let cdp: CDPSession | null = null;
 let session: Awaited<ReturnType<typeof openSession>> | null = null;
 let ready = false;
+// The CRM is logged in: the only thing worth putting on screen. Frames of the
+// login form are a white flash behind the intro card, not a preview.
+let appReady = false;
 
 const broadcast = (data: string) => {
   for (const ws of clients) ws.send(data);
@@ -1754,20 +1757,26 @@ async function init(): Promise<void> {
     mobile: false,
   });
 
-  // Stream before logging in: the demo takes tens of seconds to answer, and a
-  // blank card for that long looks broken. The login is then visible on screen.
-  await startScreencast();
+  // Ready to answer a socket before the CRM is logged in: the page and the
+  // engine's own state do not need it, and waiting would leave the visitor's
+  // Start queued behind a login it does not depend on.
   ready = true;
-  console.log(`streaming in ${Date.now() - started}ms`);
+  console.log(`browser ready in ${Date.now() - started}ms`);
 
-  // The helper tab is a page of our own, so it does not need the CRM session:
-  // opening it before the login is what makes the first frame arrive while the
-  // visitor is still reading the card, instead of seconds later.
+  // The helper tab is a page of our own, so it does not need the CRM session.
   await openEncoderTab();
 
   const loginAt = Date.now();
   await loginOnce();
   console.log(`logged in in ${Date.now() - loginAt}ms: ${page.url()}`);
+
+  // The first frame is the CRM, never the login form: the intro's blurred
+  // background then changes once, from empty to the app, instead of flashing
+  // white and back.
+  appReady = true;
+  await startScreencast();
+  console.log(`streaming in ${Date.now() - started}ms`);
+  void seedEncoder();
 }
 
 /**
@@ -1786,6 +1795,7 @@ async function recoverBrowser(reason: string): Promise<void> {
   page = null;
   cdp = null;
   encoder = null;
+  appReady = false;
   turnBusy = false;
   gate.close();
   conversation = freshConversation();
