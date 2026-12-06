@@ -384,7 +384,11 @@ redemption — so a quiet voice the energy threshold never reached is still
 recorded; that mismatch (the note said "hearing you" while the recorder never
 opened) is exactly why a visitor could speak and see nothing happen. The note
 then goes `hearing you… → transcribing… → working on it…`, so the second between
-the sentence and the answer never reads as "it did not hear me". Measured with a synthetic microphone: a room with six claps gives
+the sentence and the answer never reads as "it did not hear me". Every path that
+drops an utterance answers the viewer — speech off, budget gone, another line
+being transcribed, nothing heard — and the page clears the status on any of them
+or after twelve seconds, because a status with no answer behind it reads as a
+frozen demo. Measured with a synthetic microphone: a room with six claps gives
 zero `hearing you…` ticks and six dropped windows; spoken Russian gives 39 ticks,
 one STT request at 819 ms and the right turn. The limit is honest: any VAD
 distinguishes speech from noise, not the visitor's voice from another person

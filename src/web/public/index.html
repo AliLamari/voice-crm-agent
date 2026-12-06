@@ -874,7 +874,9 @@
        */
       function addEvent(event) {
         let node;
-        if (event.kind === "user") transcribing = false;
+        // The transcript landed, or the line was refused: either way this window
+        // is over.
+        if (event.kind === "user" || event.kind === "error") setTranscribing(false);
         if (event.kind === "agent" || event.kind === "user") {
           node = document.createElement("div");
           node.className = `msg ${event.kind}`;
@@ -970,8 +972,24 @@
       let vadSession = null;
       let vadSpeech = false; // the model hears speech right now
       // A line has gone to the server and no answer has started yet: the note
-      // must say so, or "listening" reads as if nothing was heard.
+      // must say so, or "listening" reads as if nothing was heard. The timer is
+      // a backstop: any silent path on the server would otherwise leave this
+      // line on screen for good.
       let transcribing = false;
+      let transcribingTimer = 0;
+
+      function setTranscribing(on) {
+        transcribing = on;
+        clearTimeout(transcribingTimer);
+        if (on) {
+          transcribingTimer = setTimeout(() => {
+            if (!transcribing) return;
+            transcribing = false;
+            refreshNote();
+          }, 12_000);
+        }
+        refreshNote();
+      }
       let heardSpeech = false; // this capture window contained any
       // If the model hears nothing in several windows while the energy says
       // someone is talking, it is not trusted to drop captures any more: a deaf
@@ -1498,8 +1516,7 @@
         for (let i = 0; i < bytes.length; i += 0x8000) {
           binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         }
-        transcribing = true;
-        refreshNote();
+        setTranscribing(true);
         send({ type: "utterance", mime: "audio/webm", data: btoa(binary) });
         micLabel("micSent", true);
         setTimeout(() => micKey === "micSent" && micLabel("micListening", true), 1500);
@@ -1810,7 +1827,7 @@
           } else if (message.type === "history") {
             showHistory(message);
           } else if (message.type === "turn") {
-            transcribing = false;
+            setTranscribing(false);
             setBusy(message.busy);
             if (!turnBusy && pendingText) {
               const queued = pendingText;

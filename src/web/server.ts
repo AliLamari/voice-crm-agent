@@ -273,7 +273,10 @@ async function speak(text: string): Promise<void> {
 // and the transcript goes into the same chat the typed line writes to.
 const stt = { turns: config.voice.sttTurns, warned: false, busy: false };
 
-async function noteInput(reason: string): Promise<void> {
+async function noteInput(ws: Bun.ServerWebSocket<unknown>, reason: string): Promise<void> {
+  // The viewer who just spoke gets an answer every time; the banner in the
+  // shared transcript is written once.
+  tell(ws, reason);
   if (stt.warned) return;
   stt.warned = true;
   await emit("error", reason);
@@ -281,12 +284,15 @@ async function noteInput(reason: string): Promise<void> {
 
 async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
   const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
-  if (!config.voice.enabled) return noteInput("speech is off: VOICE_SPEECH=off");
-  if (!apiKey) return noteInput("agent off: OPENROUTER_API_KEY is not set");
-  if (stt.turns <= 0) return noteInput("speech input budget for this process is used up");
-  if (stt.busy) return;
+  if (!config.voice.enabled) return noteInput(ws, "speech is off: VOICE_SPEECH=off");
+  if (!apiKey) return noteInput(ws, "agent off: OPENROUTER_API_KEY is not set");
+  if (stt.turns <= 0) return noteInput(ws, "speech input budget for this process is used up");
+  // Every early return has to answer: the page shows "transcribing…" until a
+  // turn, a transcript or an error arrives, and a silent drop would leave it
+  // there forever.
+  if (stt.busy) return tell(ws, "still transcribing the previous line; say it again in a moment");
   if (typeof message.mime !== "string" || typeof message.data !== "string") return;
-  if (message.data.length > 4_000_000) return;
+  if (message.data.length > 4_000_000) return tell(ws, "that recording is too long; keep it under a minute");
 
   const audio = Buffer.from(message.data, "base64");
   if (audio.byteLength < 1_500) return; // a click, not speech
@@ -315,7 +321,8 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
       // Silence, a click, or the model echoing its own prompt: no turn, and
       // nothing spoken back — that loop is how a quiet room spends money.
       console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B ${first.text.length}c`);
-      return;
+      return tell(ws, "nothing was heard in that line — try again");
+
     }
     // Cyrillic in a language that is not Russian is the one mismatch a script
     // can prove, whatever the hint was: switch, so the answer, the voice and
