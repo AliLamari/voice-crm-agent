@@ -149,6 +149,26 @@
       @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
       canvas:focus-visible { outline: 2px solid var(--warn); outline-offset: -2px; }
       .overlay { position: absolute; inset: 0; pointer-events: none; }
+      /* No frame yet: a small, quiet sign of life inside the frame. The start
+         card covers it, so it is only seen after Start, while the encoder warms. */
+      .stage-wait {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 30px;
+        height: 30px;
+        margin: -15px 0 0 -15px;
+        border-radius: 50%;
+        border: 2px solid rgb(255 255 255 / 0.14);
+        border-top-color: rgb(255 255 255 / 0.6);
+        animation: stage-spin 900ms linear infinite;
+        opacity: 0;
+        transition: opacity 160ms ease-out;
+        pointer-events: none;
+      }
+      .stage-wait.on { opacity: 1; }
+      @keyframes stage-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .stage-wait { animation-duration: 2.4s; } }
 
       .chat {
         position: relative;
@@ -605,6 +625,7 @@
       <div class="stage-wrap">
         <section class="stage">
           <canvas id="screen" tabindex="0" aria-label="Live CRM view"></canvas>
+          <span class="stage-wait" id="stage-wait" aria-hidden="true"></span>
           <svg class="overlay" id="overlay"></svg>
         </section>
       </div>
@@ -709,6 +730,7 @@
     </script>
     <script>
       const canvas = document.getElementById("screen");
+      const stageWait = document.getElementById("stage-wait");
       const overlay = document.getElementById("overlay");
       const dot = document.getElementById("dot");
       const state = document.getElementById("state");
@@ -837,6 +859,8 @@
       function painted(stamp) {
         window.__painted += 1;
         canvas.classList.add("painted");
+        // The frame is here: stop saying we are waiting for one.
+        stageWait.classList.remove("on");
         const age = Date.now() + clockOffset - stamp;
         if (age > 0) {
           window.__frameAges.push(age);
@@ -1927,6 +1951,8 @@
         firstConnect = false;
         socket = ws;
         ws.binaryType = "blob";
+        // A picture from the previous socket is not a picture from this one.
+        stageWait.classList.add("on");
 
         ws.onopen = () => {
           closedByServer = false;
