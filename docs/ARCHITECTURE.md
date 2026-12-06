@@ -378,7 +378,13 @@ is dropped instead of transcribed when the model heard no speech in it. An energ
 threshold stays underneath for the first second, for barge-in, and forever if the
 model cannot load; a capture is capped at 15 s so a loud room cannot hold the
 recorder open, and four speechless windows in a row stop the drop gate (a deaf
-demo is worse than a noisy one) until speech is heard again. Measured with a synthetic microphone: a room with six claps gives
+demo is worse than a noisy one) until speech is heard again. With the model
+loaded, the capture window itself follows it — start on real speech, end on its
+redemption — so a quiet voice the energy threshold never reached is still
+recorded; that mismatch (the note said "hearing you" while the recorder never
+opened) is exactly why a visitor could speak and see nothing happen. The note
+then goes `hearing you… → transcribing… → working on it…`, so the second between
+the sentence and the answer never reads as "it did not hear me". Measured with a synthetic microphone: a room with six claps gives
 zero `hearing you…` ticks and six dropped windows; spoken Russian gives 39 ticks,
 one STT request at 819 ms and the right turn. The limit is honest: any VAD
 distinguishes speech from noise, not the visitor's voice from another person

@@ -146,8 +146,8 @@ Two regions:
   page, not a second window.
 - **The conversation** on the right, taller than the card and full height: a
   head that names the assistant and states what it is doing right now —
-  `listening`, `hearing you…`, `speaking`, `working on it…`, `mic off — you can
-  type` — with a colour dot that repeats it (green listening, amber voice, grey
+  `listening`, `hearing you…`, `transcribing…`, `speaking`, `working on it…`,
+  `mic off — you can type` — with a colour dot that repeats it (green listening, amber voice, grey
   idle). `hearing you…` means a speech detector, not a volume meter: a clap, a
   door or a keyboard is not speech, and the line must not claim it is — the messages, then three opener chips, then a composer with the mic
   inside it, Pause, and End at the right edge. The agent's lines are bubbles on

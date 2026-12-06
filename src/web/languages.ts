@@ -30,6 +30,8 @@ export type UiStrings = {
   hearing: string;
   working: string;
   listening: string;
+  /** The line is in the server's hands: transcribed, then run. */
+  transcribing: string;
   micOff: string;
   assistant: string;
   /** The avatar is the voice switch, so its title says which way it goes. */
@@ -94,6 +96,7 @@ export const LANGUAGES: Language[] = [
       hearing: "hearing you…",
       working: "working on it…",
       listening: "listening",
+      transcribing: "transcribing…",
       micOff: "mic off — you can type",
       assistant: "Assistant",
       voiceOn: "Voice on — click to mute",
@@ -143,6 +146,7 @@ export const LANGUAGES: Language[] = [
       hearing: "höre zu…",
       working: "arbeite daran…",
       listening: "hört zu",
+      transcribing: "transkribiere…",
       micOff: "Mikrofon aus — du kannst tippen",
       assistant: "Assistent",
       voiceOn: "Stimme an — klicken zum Stummschalten",
@@ -192,6 +196,7 @@ export const LANGUAGES: Language[] = [
       hearing: "je vous écoute…",
       working: "en cours…",
       listening: "à l'écoute",
+      transcribing: "transcription…",
       micOff: "micro coupé — vous pouvez écrire",
       assistant: "Assistant",
       voiceOn: "Voix active — cliquer pour couper",
@@ -241,6 +246,7 @@ export const LANGUAGES: Language[] = [
       hearing: "te escucho…",
       working: "trabajando en ello…",
       listening: "escuchando",
+      transcribing: "transcribiendo…",
       micOff: "micrófono apagado — puedes escribir",
       assistant: "Asistente",
       voiceOn: "Voz activada — clic para silenciar",
@@ -290,6 +296,7 @@ export const LANGUAGES: Language[] = [
       hearing: "ti ascolto…",
       working: "ci sto lavorando…",
       listening: "in ascolto",
+      transcribing: "trascrivo…",
       micOff: "microfono spento — puoi scrivere",
       assistant: "Assistente",
       voiceOn: "Voce attiva — clic per disattivare",
@@ -339,6 +346,7 @@ export const LANGUAGES: Language[] = [
       hearing: "ik luister…",
       working: "bezig…",
       listening: "luistert",
+      transcribing: "transcriberen…",
       micOff: "microfoon uit — je kunt typen",
       assistant: "Assistent",
       voiceOn: "Stem aan — klik om te dempen",
@@ -388,6 +396,7 @@ export const LANGUAGES: Language[] = [
       hearing: "słucham…",
       working: "pracuję nad tym…",
       listening: "słucha",
+      transcribing: "transkrybuję…",
       micOff: "mikrofon wyłączony — możesz pisać",
       assistant: "Asystent",
       voiceOn: "Głos włączony — kliknij, aby wyciszyć",
@@ -437,6 +446,7 @@ export const LANGUAGES: Language[] = [
       hearing: "слушаю вас…",
       working: "работаю…",
       listening: "слушаю",
+      transcribing: "распознаю…",
       micOff: "микрофон выключен — можно печатать",
       assistant: "Ассистент",
       voiceOn: "Голос включён — нажмите, чтобы выключить",
