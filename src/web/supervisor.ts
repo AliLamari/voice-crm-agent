@@ -98,8 +98,8 @@ function nextPort(): number {
 }
 
 /** The shared wallet, split fairly: no single visitor can spend the whole day. */
-const perDemoTurns = splitBudget(config.voice.dailyTurns, MAX_SESSIONS, 80);
-const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS, 8_000);
+const perDemoTurns = splitBudget(config.voice.dailyTurns, MAX_SESSIONS);
+const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS);
 
 /** What this supervisor started, so a hard restart does not orphan browsers. */
 const PID_FILE = ".data/demo-pids";
@@ -570,6 +570,10 @@ void writePids();
 
 console.log(
   `supervisor up on http://127.0.0.1:${PORT}: one demo per visitor, up to ${MAX_SESSIONS}, idle ${IDLE_MINUTES} min`,
+);
+console.log(
+  `wallet: ${config.voice.dailyTurns} turns → ${perDemoTurns} per demo, ` +
+    `${config.voice.dailyChars} chars → ${perDemoChars} per demo`,
 );
 
 const shutdown = async () => {

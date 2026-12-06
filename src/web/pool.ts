@@ -9,12 +9,12 @@
 export const fits = (live: number, max: number): boolean => live < max;
 
 /**
- * A per-demo ceiling, with a floor: on a small `max` the division alone would
- * leave one visitor unable to finish a normal demo.
+ * A per-demo ceiling that never adds up to more than the day's wallet. A demo
+ * always gets at least one turn, so a wallet smaller than the number of slots
+ * cannot be split honestly — the boot log says the share out loud instead.
  */
-export function splitBudget(total: number, demos: number, floor: number): number {
-  const share = Math.floor(total / Math.max(1, demos));
-  return Math.max(floor, share);
+export function splitBudget(total: number, demos: number): number {
+  return Math.max(1, Math.floor(total / Math.max(1, demos)));
 }
 
 /** What the supervisor knows about an engine when it has to place a visitor. */

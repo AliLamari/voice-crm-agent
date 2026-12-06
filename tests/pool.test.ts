@@ -32,18 +32,33 @@ describe("fits", () => {
 
 describe("splitBudget", () => {
   test("the wallet is divided evenly", () => {
-    expect(splitBudget(600, 5, 80)).toBe(120);
-    expect(splitBudget(60_000, 5, 8_000)).toBe(12_000);
+    expect(splitBudget(600, 5)).toBe(120);
+    expect(splitBudget(60_000, 5)).toBe(12_000);
   });
 
-  test("a small cap keeps a usable floor", () => {
-    expect(splitBudget(600, 20, 80)).toBe(80);
-    expect(splitBudget(1_000, 5, 300)).toBe(300);
+  test("a demo never takes more than its share, however many demos", () => {
+    expect(splitBudget(600, 20)).toBe(30);
+    expect(splitBudget(1_000, 3)).toBe(333);
   });
 
   test("a missing or broken demo count still yields a budget", () => {
-    expect(splitBudget(600, 0, 80)).toBe(600);
-    expect(splitBudget(600, 1, 80)).toBe(600);
+    expect(splitBudget(600, 0)).toBe(600);
+    expect(splitBudget(600, 1)).toBe(600);
+    expect(splitBudget(600, -2)).toBe(600);
+  });
+
+  test("a wallet smaller than the slots still gives every demo one turn", () => {
+    expect(splitBudget(0, 5)).toBe(1);
+    expect(splitBudget(3, 5)).toBe(1);
+  });
+
+  test("the shares add up to no more than the wallet", () => {
+    for (const total of [0, 1, 5, 599, 600, 601, 60_000]) {
+      for (const demos of [1, 2, 3, 5, 7]) {
+        const share = splitBudget(total, demos);
+        if (share > 1) expect(share * demos).toBeLessThanOrEqual(total);
+      }
+    }
   });
 });
 
