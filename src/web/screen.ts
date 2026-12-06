@@ -152,11 +152,18 @@ export async function readScreen(page: Page): Promise<Screen> {
           if (!Object.keys(cells).length) continue;
 
           // Only a row that opens a record is a row. Admin lists (extensions,
-          // settings tables) have rows with no link at all; handing those out as
-          // `r1` produced an empty label and a click that could never work.
-          const link = row.querySelector('a[href*="/view/"]') as HTMLAnchorElement | null;
+          // settings tables, the job queue) have rows with no link of their own:
+          // their only `/view/` anchor is the hidden "View" entry in the row's
+          // dropdown, which is a 0×0 element whose click never lands.
+          const nameCell = row.querySelector('td.cell[data-name="name"]');
+          const link = ((nameCell ?? row).querySelector('a[href*="/view/"]') ??
+            [...row.querySelectorAll('a[href*="/view/"]')].find(
+              (anchor) => !anchor.closest(".list-row-dropdown-menu"),
+            ) ??
+            null) as HTMLAnchorElement | null;
           const label = text(link).slice(0, 80);
-          if (!link || !label) continue;
+          const seen = link?.getBoundingClientRect();
+          if (!link || !label || !seen || seen.width === 0 || seen.height === 0) continue;
 
           const id = `r${rows.length + 1}`;
           link.setAttribute("data-agent-handle", id);
@@ -183,7 +190,8 @@ export async function readScreen(page: Page): Promise<Screen> {
             ) ??
             null) as HTMLAnchorElement | null;
           const label = text(link).slice(0, 80);
-          if (!link || !label) continue;
+          const seen = link?.getBoundingClientRect();
+          if (!link || !label || !seen || seen.width === 0 || seen.height === 0) continue;
           const cells: Record<string, string> = {};
           for (const field of card.querySelectorAll("div.field[data-name]")) {
             const name = field.getAttribute("data-name") ?? "";
