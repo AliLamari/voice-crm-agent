@@ -28,6 +28,7 @@ import {
 import { readScreen, recordName } from "./screen";
 import { suggestChips } from "./suggest";
 import { verifySaved } from "./verify";
+import { VAD_FILES } from "./vad";
 
 /**
  * The app shell: the CRM as a full-bleed interactive background.
@@ -219,15 +220,19 @@ const history = () => JSON.stringify({ type: "history", events });
 // One login at a time. The keep-alive watchdog runs every 20 s and a cold
 // profile takes longer than that: two logins would navigate each other away and
 // spin forever, which is exactly what a fresh per-visitor browser does.
-let loginInFlight = false;
-async function loginOnce(): Promise<void> {
-  if (loginInFlight) return;
-  loginInFlight = true;
-  try {
-    await ensureLoggedIn(requirePage());
-  } finally {
-    loginInFlight = false;
-  }
+let loginJob: Promise<void> | null = null;
+let loggedIn = false;
+/** One login at a time, and callers wait for the one already running. */
+function loginOnce(): Promise<void> {
+  if (loginJob) return loginJob;
+  loginJob = ensureLoggedIn(requirePage())
+    .then(() => {
+      loggedIn = true;
+    })
+    .finally(() => {
+      loginJob = null;
+    });
+  return loginJob;
 }
 
 // Speech out. Lines are sent to every viewer and the run waits for the first
@@ -416,17 +421,7 @@ const USAGE_FILE = process.env.VOICE_USAGE_FILE ?? ".data/usage.json";
 // Origin header, and the instance binds loopback only.
 const DEMO_TOKEN = process.env.DEMO_TOKEN ?? "";
 
-// The speech detector ships with the app, not with a CDN: a review must not
-// depend on a third party answering. Only these files exist, so a crafted path
-// cannot climb out of node_modules.
-const VENDOR_VAD: Record<string, { file: string; type: string }> = {
-  "ort.wasm.min.js": { file: "onnxruntime-web/dist/ort.wasm.min.js", type: "text/javascript" },
-  "ort-wasm-simd-threaded.wasm": { file: "onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", type: "application/wasm" },
-  "ort-wasm-simd-threaded.mjs": { file: "onnxruntime-web/dist/ort-wasm-simd-threaded.mjs", type: "text/javascript" },
-  "bundle.min.js": { file: "@ricky0123/vad-web/dist/bundle.min.js", type: "text/javascript" },
-  "vad.worklet.bundle.min.js": { file: "@ricky0123/vad-web/dist/vad.worklet.bundle.min.js", type: "text/javascript" },
-  "silero_vad_v6.onnx": { file: "@ricky0123/vad-web/dist/silero_vad_v6.onnx", type: "application/octet-stream" },
-};
+const VENDOR_VAD = VAD_FILES;
 const dayKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
 async function loadUsage(): Promise<void> {
@@ -458,6 +453,8 @@ const JSON_RESULT = (value: unknown) => JSON.stringify(value);
 // first impression costs one TTS call, not a model turn.
 type SessionState = "intro" | "live" | "ended";
 let sessionState: SessionState = "intro";
+/** Last turn or start, so an abandoned open tab still has a hard cap. */
+let lastActiveAt = Date.now();
 
 // Records this demo created, so End can hand the shared CRM back as it found it.
 const created = new Map<string, string>();
@@ -468,6 +465,11 @@ let resetting: Promise<void> | null = null;
 async function startSession(): Promise<void> {
   if (sessionState === "live") return;
   if (resetting) await resetting;
+  // The greeting must not be spoken into a login page: the engine reports ready
+  // before the CRM session exists (that is what keeps the card alive while it
+  // loads), so Start is where the wait belongs.
+  await loginOnce().catch(() => {});
+  lastActiveAt = Date.now();
   // A new demo speaks: a muted voice left over from the last one would look
   // like a broken greeting.
   speechMuted = false;
@@ -1012,6 +1014,7 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
   lease.claim(id, now);
 
   turnBusy = true;
+  lastActiveAt = Date.now();
   const started = Date.now();
   const agentLinesBefore = agentLines;
   broadcast(JSON.stringify({ type: "turn", busy: true }));
@@ -1070,13 +1073,23 @@ try {
       // The supervisor needs to know whether the browser is up and what the
       // session is doing; both are loopback-only facts.
       if (pathname === "/__health") {
-        return Response.json({ ok: true, ready, state: sessionState, clients: clients.size, busy: turnBusy });
+        return Response.json({
+          ok: true,
+          ready,
+          loggedIn,
+          state: sessionState,
+          clients: clients.size,
+          busy: turnBusy,
+          lastActiveAt,
+        });
       }
 
       // Hand the shared CRM back and stop: called by the supervisor when a demo
       // sits idle or its session ended, right before it kills this process.
       if (pathname === "/__end" && request.method === "POST") {
-        if (DEMO_TOKEN && request.headers.get("x-demo-token") !== DEMO_TOKEN) {
+        // Always token-guarded: without a token this route is not offered at
+        // all, so a stray page cannot POST a demo's records away in dev.
+        if (!DEMO_TOKEN || request.headers.get("x-demo-token") !== DEMO_TOKEN) {
           return new Response("forbidden", { status: 403 });
         }
         endSession();

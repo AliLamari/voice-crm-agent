@@ -1,10 +1,11 @@
 /**
  * Decisions the supervisor makes that are worth testing without spawning a
- * browser: whether another demo fits, and how the shared daily wallet is split
- * so no single visitor can spend the whole day.
+ * browser: whether another demo fits, how the shared daily wallet is split, and
+ * when a demo should be recycled. The lifecycle rules live here so they can be
+ * table-driven instead of hiding inside a timer.
  */
 
-/** Another demo fits only under the cap; a dead engine does not count. */
+/** Another demo fits only under the cap. */
 export const fits = (live: number, max: number): boolean => live < max;
 
 /**
@@ -14,4 +15,52 @@ export const fits = (live: number, max: number): boolean => live < max;
 export function splitBudget(total: number, demos: number, floor: number): number {
   const share = Math.floor(total / Math.max(1, demos));
   return Math.max(floor, share);
+}
+
+/** What the engine reports about itself. */
+export type Health = {
+  ready: boolean;
+  state: "intro" | "live" | "ended";
+  clients: number;
+  busy: boolean;
+  /** Last turn or start, so an abandoned open tab still has a hard cap. */
+  lastActiveAt?: number;
+};
+
+/** What the supervisor remembers about a running engine. */
+export type Lifecycle = {
+  bornAt: number;
+  lastSeen: number;
+  /** First moment the engine was seen ended; reset whenever it is not. */
+  endedAt: number | null;
+};
+
+export type Limits = {
+  /** No viewer for this long and the browser is not needed. */
+  idleMs: number;
+  /** Ended demos go after this, even with the tab still open. */
+  endedMs: number;
+  /** No turn or start for this long: an abandoned demo, whatever the sockets. */
+  idleActivityMs: number;
+  /** An engine spawned for a visitor who never pressed Start. */
+  introMs: number;
+};
+
+/**
+ * "stop" if this demo should be recycled now, otherwise null.
+ *
+ * Order matters. An ended demo frees its slot first, because the visitor is
+ * done and a finished demo must not hold one of five slots; then the hard
+ * activity cap, which is what catches a tab left open overnight (its socket
+ * stays connected, so "no viewers" never fires); then the ordinary no-viewer
+ * idle.
+ */
+export function recycle(health: Health, child: Lifecycle, now: number, limits: Limits): "stop" | null {
+  if (health.state === "ended" && child.endedAt !== null && now - child.endedAt > limits.endedMs) return "stop";
+  if (health.busy) return null;
+  const active = health.lastActiveAt ?? 0;
+  if (active && now - active > limits.idleActivityMs) return "stop";
+  if (health.state === "intro" && now - child.bornAt > limits.introMs) return "stop";
+  if (health.clients === 0 && now - child.lastSeen > limits.idleMs) return "stop";
+  return null;
 }

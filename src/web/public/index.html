@@ -722,7 +722,9 @@
       const sessionId = (() => {
         try {
           const saved = localStorage.getItem(SESSION_KEY);
-          if (saved) return saved;
+          // A corrupted id would be refused by the server and the page would
+          // reconnect forever; a bad value is replaced, not trusted.
+          if (saved && /^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
           const created = crypto.randomUUID();
           localStorage.setItem(SESSION_KEY, created);
           return created;
@@ -759,6 +761,7 @@
       const ctx = canvas.getContext("2d");
 
       let socket;
+      let reconnectTimer = 0;
       let viewport = { width: 1440, height: 900 };
 
       // What the chat head says, kept apart from the DOM so a repaint of the
@@ -1813,6 +1816,16 @@
       });
 
       function connect() {
+        // A retry after "busy" must not leave the previous socket's close
+        // handler scheduling a second connection: two sockets, two viewers.
+        clearTimeout(reconnectTimer);
+        if (socket) {
+          try {
+            socket.close();
+          } catch {
+            // already closed
+          }
+        }
         socket = new WebSocket(
           `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?s=${encodeURIComponent(sessionId)}`,
         );
@@ -1833,7 +1846,7 @@
         socket.onclose = () => {
           if (busy) return;
           showState(t("disconnected"), "down");
-          setTimeout(connect, 1000);
+          reconnectTimer = setTimeout(connect, 1000);
         };
         socket.onmessage = async (event) => {
           if (event.data instanceof Blob) {
