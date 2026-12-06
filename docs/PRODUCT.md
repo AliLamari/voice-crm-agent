@@ -159,7 +159,9 @@ Two regions:
   door or a keyboard is not speech, and the line must not claim it is — the messages, then three opener chips, then a composer with the mic
   inside it, Pause, and End at the right edge. The agent's lines are bubbles on
   the left, the visitor's on the right, and every tool step is a quiet monospaced
-  row between them. Agent lines are spoken aloud; with no `OPENROUTER_API_KEY`
+  row between them — an English trace of what was done (`read Home`, `opened
+  Contacts`), not a line addressed to the visitor, so it does not follow the
+  panel's language. Agent lines are spoken aloud; with no `OPENROUTER_API_KEY`
   the header says `agent off`, the composer is closed and the mic stays disabled
   instead of pretending.
 - The avatar in the chat head is the **voice switch**: click it and the agent
@@ -185,13 +187,15 @@ Two regions:
   the header offers English, German, French, Spanish, Italian, Dutch, Polish and
   Russian. The demo starts in the browser's own language when it is one of them,
   otherwise English, and a manual choice is remembered in the browser. The
-  choice drives everything — the greeting, the three openers, the speech
-  recognizer, every reply and every suggestion — and is never inferred from what
-  was said. The app's own chrome follows the same choice, and the choice is
-  repeated to the model with every line. Nothing else changes it: a line spoken
-  in another language is recognised (the recognizer copes with the language
-  hint), but the reply stays in the chosen language — one stray Russian word
-  used to turn every later answer Russian, and the model mirrors whichever
+  choice drives our panel — the greeting, the openers, the speech recognizer,
+  every reply, every suggestion and every control — and is never inferred from
+  what was said. It does not drive the CRM: that is another site, driven through
+  its own UI, so it keeps the language its instance serves (English), in the
+  same way you would not retranslate a site you happened to be browsing. The
+  choice is repeated to the model with every line. Nothing else changes it: a
+  line spoken in another language is recognised (the recognizer copes with the
+  language hint), but the reply stays in the chosen language — one stray Russian
+  word used to turn every later answer Russian, and the model mirrors whichever
   language it is answering unless told again each turn.
 - **Suggestions are written from the screen**, not from a fixed list: after
   every answer a small model proposes three short lines for what is on screen
