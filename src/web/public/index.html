@@ -479,6 +479,9 @@
         text-transform: uppercase;
         color: var(--live);
       }
+      /* The author rule below outranks the UA [hidden] rule; without this the
+         badge stays on the thanks card, which is not a first visit. */
+      .intro-badge[hidden] { display: none; }
       .intro-badge::before {
         content: "";
         width: 5px;
@@ -709,16 +712,6 @@
         } catch {
           // A browser that forbids storage still gets a demo, just not a resumable one.
           return crypto.randomUUID();
-        }
-      })();
-      // "This browser has had a demo already": only the card's wording depends
-      // on it, and it survives reloads and tabs on purpose.
-      const SEEN_KEY = "cedric-demo-seen";
-      let seen = (() => {
-        try {
-          return localStorage.getItem(SEEN_KEY) === "1";
-        } catch {
-          return false;
         }
       })();
       // The first socket of a page load starts a new visit; a reconnect after a
@@ -1219,13 +1212,19 @@
         applyControls();
       }
 
-      /** First visit: "Start". A returning visitor: "thanks, start again". */
+      /**
+       * The same card on every boundary. The wording says where the visitor is:
+       * an ended demo gets "thanks, start again"; a reload, a first visit and a
+       * recycled demo get the plain start. A reload is a new visit, not an
+       * ending, so it must not claim the demo was over.
+       */
       function renderCard() {
         if (!languages.length) return;
-        introBadge.hidden = seen;
-        introTitle.textContent = seen ? t("thanks") : t("introTitle");
-        introText.textContent = seen ? t("done") : t("introText");
-        startButton.textContent = seen ? t("startAgain") : t("start");
+        const thanks = phase === "ended";
+        introBadge.hidden = thanks;
+        introTitle.textContent = thanks ? t("thanks") : t("introTitle");
+        introText.textContent = thanks ? t("done") : t("introText");
+        startButton.textContent = thanks ? t("startAgain") : t("start");
       }
 
       /** The rail tells the truth about a missing key: no input, no dead sends. */
@@ -1582,12 +1581,6 @@
 
       /** Start works on a closed socket too: the demo may have been recycled. */
       function begin() {
-        try {
-          localStorage.setItem(SEEN_KEY, "1");
-        } catch {
-          // storage blocked: the card stays "first visit", nothing breaks
-        }
-        seen = true;
         if (busy) {
           busy = false;
           startButton.textContent = t("start");
@@ -1857,8 +1850,10 @@
           if (event.code === 4001) {
             // The supervisor recycled this demo: reconnecting on its own would
             // take the slot straight back and keep a browser alive for nobody.
+            // An ended demo keeps its "thanks" card; a live one that was
+            // recycled comes back to the plain start.
             closedByServer = true;
-            applyPhase("intro");
+            applyPhase(phase === "ended" ? "ended" : "intro");
             showState(t("ready"), "");
             return;
           }
