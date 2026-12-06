@@ -151,15 +151,19 @@ export async function readScreen(page: Page): Promise<Screen> {
           }
           if (!Object.keys(cells).length) continue;
 
-          // The record link is what a person clicks: the name cell's anchor.
-          // Its marker is the row handle, so `click(r1)` needs no selector.
+          // Only a row that opens a record is a row. Admin lists (extensions,
+          // settings tables) have rows with no link at all; handing those out as
+          // `r1` produced an empty label and a click that could never work.
           const link = row.querySelector('a[href*="/view/"]') as HTMLAnchorElement | null;
+          const label = text(link).slice(0, 80);
+          if (!link || !label) continue;
+
           const id = `r${rows.length + 1}`;
-          if (link) link.setAttribute("data-agent-handle", id);
+          link.setAttribute("data-agent-handle", id);
           rows.push({
             id,
-            key: row.getAttribute("data-id") || link?.getAttribute("href")?.split("/view/")[1] || "",
-            label: text(link).slice(0, 80),
+            key: row.getAttribute("data-id") || link.getAttribute("href")?.split("/view/")[1] || "",
+            label,
             cells,
           });
         }
@@ -178,7 +182,8 @@ export async function readScreen(page: Page): Promise<Screen> {
               (anchor) => !anchor.closest(".list-row-dropdown-menu"),
             ) ??
             null) as HTMLAnchorElement | null;
-          if (!link) continue;
+          const label = text(link).slice(0, 80);
+          if (!link || !label) continue;
           const cells: Record<string, string> = {};
           for (const field of card.querySelectorAll("div.field[data-name]")) {
             const name = field.getAttribute("data-name") ?? "";
@@ -192,7 +197,7 @@ export async function readScreen(page: Page): Promise<Screen> {
           rows.push({
             id,
             key: card.getAttribute("data-id") || link.getAttribute("href")?.split("/view/")[1] || "",
-            label: text(link).slice(0, 80),
+            label,
             cells,
           });
         }
