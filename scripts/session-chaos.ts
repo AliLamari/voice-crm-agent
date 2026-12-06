@@ -57,6 +57,9 @@ async function startSupervisor(env: Record<string, string> = {}): Promise<void> 
       MAX_SESSIONS: "5",
       INTRO_REUSE_MS: String(INTRO_REUSE_MS),
       VOICE_TTS: "off",
+      // The pointer layer adds ~300 ms per action; this gate measures handovers
+      // and a busy card, not the show.
+      CRM_POINTER: "0",
       ...env,
     },
     stdout: "pipe",
