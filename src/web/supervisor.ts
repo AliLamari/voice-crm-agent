@@ -75,8 +75,11 @@ const CHOICE_LIMITS: ChoiceLimits = {
 };
 
 const children = new Map<string, Child>();
-/** Spawned but not ready yet: the pid file and shutdown must see these too. */
-const spawned = new Map<string, Child>();
+/**
+ * Every live process, by port: the pid file, the reaper and shutdown are all
+ * about a process, while the id is only a routing key that a reuse changes.
+ */
+const spawned = new Map<number, Child>();
 const starting = new Map<string, Promise<Child | null>>();
 const usedPorts = new Set<number>();
 const stopping = new Set<Child>();
@@ -182,7 +185,7 @@ async function spawn(id: string): Promise<Child | null> {
       claiming: false,
       healthFails: 0,
     };
-    spawned.set(id, child);
+    spawned.set(port, child);
     void writePids();
     pipeLogs(child);
 
@@ -211,7 +214,7 @@ async function spawn(id: string): Promise<Child | null> {
       // already gone
     }
     await proc.exited.catch(() => {});
-    spawned.delete(id);
+    spawned.delete(port);
     usedPorts.delete(port);
     void writePids();
   }
@@ -313,7 +316,7 @@ async function stop(child: Child): Promise<void> {
   child.sockets.clear();
   child.viewers = 0;
   children.delete(child.id);
-  spawned.delete(child.id);
+  spawned.delete(child.port);
   try {
     await fetch(`http://127.0.0.1:${child.port}/__end`, {
       method: "POST",
@@ -353,7 +356,7 @@ setInterval(() => {
   for (const child of [...children.values()]) {
     if (child.proc.exitCode !== null) {
       children.delete(child.id);
-      spawned.delete(child.id);
+      spawned.delete(child.port);
       usedPorts.delete(child.port);
       void writePids();
       console.log(`demo ${short(child.id)} exited (${child.proc.exitCode})`);
