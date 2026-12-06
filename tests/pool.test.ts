@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { fits, recycle, splitBudget, type Health, type Lifecycle, type Limits } from "../src/web/pool";
+import {
+  fits,
+  pickEngine,
+  recycle,
+  splitBudget,
+  type Choice,
+  type ChoiceLimits,
+  type EngineFacts,
+  type Health,
+  type Lifecycle,
+  type Limits,
+} from "../src/web/pool";
 
 describe("fits", () => {
   test("a slot is free while live demos are below the cap", () => {
@@ -37,8 +48,99 @@ describe("splitBudget", () => {
 });
 
 const MINUTE = 60_000;
-const limits: Limits = { idleMs: 10 * MINUTE, endedMs: 2 * MINUTE, idleActivityMs: 30 * MINUTE, introMs: 15 * MINUTE };
+const SEC = 1_000;
 const now = 1_000 * MINUTE;
+const choiceLimits: ChoiceLimits = { freeGraceMs: 5 * SEC, endedReuseMs: 30 * SEC };
+const engine = (over: Partial<EngineFacts> = {}): EngineFacts => ({
+  port: 4301,
+  state: "intro",
+  viewers: 0,
+  claiming: false,
+  stopping: false,
+  alive: true,
+  bornAt: now - MINUTE,
+  lastSeen: now - 10 * SEC,
+  endedAt: null,
+  ...over,
+});
+const pick = (engines: EngineFacts[], live: number, max = 5): Choice =>
+  pickEngine(engines, live, max, now, choiceLimits);
+
+describe("pickEngine", () => {
+  test("the first visitor of the day gets a new engine", () => {
+    expect(pick([], 0)).toEqual({ kind: "spawn" });
+  });
+
+  test("a warm engine nobody watches is handed over before one is started", () => {
+    expect(pick([engine({ port: 4302 })], 1)).toEqual({ kind: "reuse", ports: [4302] });
+  });
+
+  test("the oldest idle engine goes first, the rest stay as fallbacks", () => {
+    const engines = [
+      engine({ port: 4301, lastSeen: now - 20 * SEC }),
+      engine({ port: 4302, lastSeen: now - 40 * SEC }),
+      engine({ port: 4303, lastSeen: now - 30 * SEC }),
+    ];
+    expect(pick(engines, 3)).toEqual({ kind: "reuse", ports: [4302, 4303, 4301] });
+  });
+
+  test("a tab that just closed is not free yet: its reload may still return", () => {
+    const justClosed = engine({ lastSeen: now - 4 * SEC });
+    expect(pick([justClosed], 1)).toEqual({ kind: "spawn" });
+    expect(pick([justClosed], 5)).toEqual({ kind: "busy" });
+  });
+
+  test("a reserved, stopping or dead engine is never handed over", () => {
+    for (const broken of [{ claiming: true }, { stopping: true }, { alive: false }]) {
+      expect(pick([engine(broken)], 5)).toEqual({ kind: "busy" });
+    }
+  });
+
+  test("an engine someone is watching is not free, however long it sat", () => {
+    expect(pick([engine({ viewers: 1, lastSeen: now - 60 * MINUTE })], 5)).toEqual({ kind: "busy" });
+  });
+
+  test("a warm engine wins over an ended one, even a much older ended one", () => {
+    const engines = [
+      // The thanks card is still open, so this one holds a viewer.
+      engine({ port: 4301, state: "ended", viewers: 1, endedAt: now - 60 * MINUTE }),
+      engine({ port: 4302, lastSeen: now - 6 * SEC }),
+    ];
+    expect(pick(engines, 5)).toEqual({ kind: "reuse", ports: [4302] });
+  });
+
+  test("an ended demo frees its slot only after the grace period", () => {
+    expect(pick([engine({ state: "ended", viewers: 1, endedAt: now - 30 * SEC })], 5)).toEqual({ kind: "busy" });
+    expect(pick([engine({ state: "ended", viewers: 1, endedAt: now - 31 * SEC })], 5)).toEqual({
+      kind: "reuse",
+      ports: [4301],
+    });
+  });
+
+  test("the longest-finished demo goes first", () => {
+    const engines = [
+      engine({ port: 4301, state: "ended", viewers: 1, endedAt: now - 40 * SEC }),
+      engine({ port: 4302, state: "ended", viewers: 1, endedAt: now - 90 * SEC }),
+    ];
+    expect(pick(engines, 5)).toEqual({ kind: "reuse", ports: [4302, 4301] });
+  });
+
+  test("a live demo holds its slot; only the busy card is left", () => {
+    expect(pick([engine({ state: "live", viewers: 1 })], 5)).toEqual({ kind: "busy" });
+  });
+
+  test("a single-slot pool reuses its engine instead of refusing the visitor", () => {
+    expect(pick([engine()], 1, 1)).toEqual({ kind: "reuse", ports: [4301] });
+    expect(pick([engine({ viewers: 1, state: "live" })], 1, 1)).toEqual({ kind: "busy" });
+  });
+
+  test("the cap counts demos that are still starting", () => {
+    expect(pick([], 4)).toEqual({ kind: "spawn" });
+    expect(pick([], 5)).toEqual({ kind: "busy" });
+  });
+});
+
+const limits: Limits = { idleMs: 10 * MINUTE, endedMs: 2 * MINUTE, idleActivityMs: 30 * MINUTE, introMs: 15 * MINUTE };
 const health = (over: Partial<Health> = {}): Health => ({
   ready: true,
   state: "live",

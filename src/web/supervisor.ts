@@ -1,5 +1,5 @@
 import { config } from "./config";
-import { fits, recycle, splitBudget, type Health } from "./pool";
+import { fits, pickEngine, recycle, splitBudget, type ChoiceLimits, type EngineFacts, type Health } from "./pool";
 import { indexHtml } from "./page";
 import { VAD_FILES } from "./vad";
 
@@ -62,6 +62,7 @@ type Child = {
 const FREE_GRACE_MS = 5_000;
 /** An ended demo held open on its "thanks" card can hand its slot over after this. */
 const ENDED_REUSE_MS = 30_000;
+const CHOICE_LIMITS: ChoiceLimits = { freeGraceMs: FREE_GRACE_MS, endedReuseMs: ENDED_REUSE_MS };
 
 const children = new Map<string, Child>();
 /** Spawned but not ready yet: the pid file and shutdown must see these too. */
@@ -212,36 +213,28 @@ async function ensure(id: string): Promise<Child | null> {
  * A new process is the last resort, and "busy" the last.
  */
 async function allocate(id: string): Promise<Child | null> {
-  const now = Date.now();
-  const free = [...children.values()]
-    .filter(
-      (child) =>
-        child.proc.exitCode === null &&
-        !child.claiming &&
-        !stopping.has(child) &&
-        child.viewers === 0 &&
-        now - child.lastSeen > FREE_GRACE_MS,
-    )
-    .sort((a, b) => a.lastSeen - b.lastSeen);
-  for (const child of free) {
-    if (await rebind(child, id)) return child;
+  const engines: EngineFacts[] = [...children.values()].map((child) => ({
+    port: child.port,
+    state: child.state,
+    viewers: child.viewers,
+    claiming: child.claiming,
+    stopping: stopping.has(child),
+    alive: child.proc.exitCode === null,
+    bornAt: child.bornAt,
+    lastSeen: child.lastSeen,
+    endedAt: child.endedAt,
+  }));
+  const choice = pickEngine(engines, children.size + starting.size, MAX_SESSIONS, Date.now(), CHOICE_LIMITS);
+  if (choice.kind === "spawn") return spawn(id);
+  if (choice.kind === "busy") return null;
+
+  for (const port of choice.ports) {
+    const child = [...children.values()].find((candidate) => candidate.port === port);
+    if (child && (await rebind(child, id))) return child;
   }
-
-  if (fits(children.size + starting.size, MAX_SESSIONS)) return spawn(id);
-
-  const ended = [...children.values()]
-    .filter(
-      (child) =>
-        child.proc.exitCode === null &&
-        !child.claiming &&
-        !stopping.has(child) &&
-        child.state === "ended" &&
-        child.endedAt !== null &&
-        now - child.endedAt > ENDED_REUSE_MS,
-    )
-    .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))[0];
-  if (ended && (await rebind(ended, id))) return ended;
-  return null;
+  // Every candidate refused the reset: a new engine still beats the busy card,
+  // and spawn() re-checks the cap itself.
+  return spawn(id);
 }
 
 /** Gives an existing engine to a new visitor: drop its local session, go Home. */

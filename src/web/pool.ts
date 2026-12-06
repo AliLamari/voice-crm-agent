@@ -17,6 +17,72 @@ export function splitBudget(total: number, demos: number, floor: number): number
   return Math.max(floor, share);
 }
 
+/** What the supervisor knows about an engine when it has to place a visitor. */
+export type EngineFacts = {
+  port: number;
+  state: "intro" | "live" | "ended" | "unknown";
+  viewers: number;
+  claiming: boolean;
+  stopping: boolean;
+  alive: boolean;
+  bornAt: number;
+  lastSeen: number;
+  endedAt: number | null;
+};
+
+/** Where the next visitor goes: these engines, a new one, or nowhere yet. */
+export type Choice = { kind: "reuse"; ports: number[] } | { kind: "spawn" } | { kind: "busy" };
+
+export type ChoiceLimits = {
+  /** A closed tab looks like a reload for a moment: its engine is not free yet. */
+  freeGraceMs: number;
+  /** An ended demo hands its slot over once its thanks card has been up this long. */
+  endedReuseMs: number;
+};
+
+/** Alive, unreserved and watched by nobody: free to be handed over. */
+const reusable = (engine: EngineFacts, now: number, limits: ChoiceLimits): boolean =>
+  engine.alive &&
+  !engine.claiming &&
+  !engine.stopping &&
+  engine.viewers === 0 &&
+  now - engine.lastSeen > limits.freeGraceMs;
+
+/** Aliveness and reservation apply to every engine that is handed over. */
+const claimable = (engine: EngineFacts): boolean => engine.alive && !engine.claiming && !engine.stopping;
+
+/**
+ * Who gets the next visitor: a warm engine nobody is watching, else a new one
+ * while there is room, else an ended demo still on its thanks card, else "busy".
+ * `live` counts demos already starting, so simultaneous arrivals cannot all
+ * pass the cap check. Pure: this is the pool rule the tests pin down.
+ */
+export function pickEngine(
+  engines: EngineFacts[],
+  live: number,
+  max: number,
+  now: number,
+  limits: ChoiceLimits,
+): Choice {
+  const free = engines.filter((engine) => reusable(engine, now, limits)).sort((a, b) => a.lastSeen - b.lastSeen);
+  if (free.length) return { kind: "reuse", ports: free.map((engine) => engine.port) };
+
+  if (fits(live, max)) return { kind: "spawn" };
+
+  const ended = engines
+    .filter(
+      (engine) =>
+        claimable(engine) &&
+        engine.state === "ended" &&
+        engine.endedAt !== null &&
+        now - engine.endedAt > limits.endedReuseMs,
+    )
+    .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
+  if (ended.length) return { kind: "reuse", ports: ended.map((engine) => engine.port) };
+
+  return { kind: "busy" };
+}
+
 /** What the engine reports about itself. */
 export type Health = {
   pid?: number;
