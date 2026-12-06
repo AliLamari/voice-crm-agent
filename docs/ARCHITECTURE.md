@@ -612,6 +612,14 @@ line it is answering: measured, Russian input in an English session came back
 Russian until the reminder was added, and English in a Russian session did the
 same.
 
+**The first paint is finished, not patched.** The language table (labels and
+every UI string) is inlined into the page by `page.ts` at serve time, so a fresh
+tab paints a filled language picker in the visitor's own language before any
+socket exists. Serving the raw HTML left an empty picker in English for the
+~0.6 s an engine takes to spawn, then the card redrew itself in another language;
+`hello` still carries the same list, and the inline copy is only for that first
+paint.
+
 **Voice off is the visitor's switch.** The avatar in the chat head sends
 `{ type: "mute" }`; the server drops the line before synthesis, so a muted demo
 costs no TTS and runs faster, while the words still land in the chat. The state

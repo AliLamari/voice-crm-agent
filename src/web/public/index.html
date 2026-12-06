@@ -142,7 +142,11 @@
         overflow: hidden;
         overscroll-behavior: contain;
       }
-      canvas { display: block; width: 100%; height: 100%; background: #fff; cursor: default; }
+      /* White until the first frame: invisible rather than a white flash, and
+         faded in so the page does not pop out of black. */
+      canvas { display: block; width: 100%; height: 100%; background: #fff; cursor: default; opacity: 0; transition: opacity 240ms ease-out; }
+      canvas.painted { opacity: 1; }
+      @media (prefers-reduced-motion: reduce) { canvas { transition: none; } }
       canvas:focus-visible { outline: 2px solid var(--warn); outline-offset: -2px; }
       .overlay { position: absolute; inset: 0; pointer-events: none; }
 
@@ -442,6 +446,15 @@
 
       /* The first click is the only one the browser demands: it unlocks audio
          and asks for the microphone. Everything after it is hands-free. */
+      /* The card is painted by the server's hello: languages, the chosen
+         language and the wording all arrive together. Showing it earlier made a
+         fresh tab flash an empty language picker in English and redraw itself. */
+      .intro {
+        opacity: 0;
+        transition: opacity 140ms ease-out;
+      }
+      body.ready .intro { opacity: 1; }
+      @media (prefers-reduced-motion: reduce) { .intro { transition: none; } }
       .intro {
         position: fixed;
         inset: 0;
@@ -689,6 +702,12 @@
     </div>
 
     <script>
+      // The language table ships with the page so the first paint is already in
+      // the visitor's language, with a filled picker. `hello` carries the same
+      // list; nothing waits for the network to look finished.
+      window.__languages = /*__LANGUAGES__*/ null;
+    </script>
+    <script>
       const canvas = document.getElementById("screen");
       const overlay = document.getElementById("overlay");
       const dot = document.getElementById("dot");
@@ -809,6 +828,7 @@
        */
       function painted(stamp) {
         window.__painted += 1;
+        canvas.classList.add("painted");
         const age = Date.now() + clockOffset - stamp;
         if (age > 0) {
           window.__frameAges.push(age);
@@ -1015,9 +1035,24 @@
       // Three openers until the first answer; the model replaces them after.
       // Replaced by the server's openers for the chosen language on `hello`.
       let openers = ["What is this page?", "Create a contact", "What can you do?"];
-      let languages = [];
+      let languages = Array.isArray(window.__languages) ? window.__languages : [];
       // The chosen language, and with it the panel's own words.
-      let currentLanguage = "en";
+      const preferredLanguage = (() => {
+        try {
+          const stored = localStorage.getItem("cedric-language");
+          if (stored) return stored;
+        } catch {
+          // storage blocked: the browser's own language is enough
+        }
+        return (navigator.language || "en").toLowerCase().split("-")[0];
+      })();
+      let currentLanguage = languages.some((language) => language.code === preferredLanguage) ? preferredLanguage : "en";
+      {
+        // No DOM calls here: the panel's own state is painted at the bottom of
+        // this script, once every binding exists.
+        const chosen = languages.find((language) => language.code === currentLanguage);
+        if (Array.isArray(chosen?.openers) && chosen.openers.length) openers = chosen.openers;
+      }
       let micKey = "micListening";
 
       /** The interface speaks the visitor's language: one table, no branches. */
@@ -1832,8 +1867,12 @@
           // visitor who clicks Start while the demo is still warming up must
           // not get the previous default's greeting.
           try {
+            // Stored choice first, then the browser's own language: sending it
+            // before hello means the first card is already in that language
+            // instead of being redrawn a moment later.
             const stored = localStorage.getItem("cedric-language");
-            if (stored) send({ type: "language", code: stored });
+            const browser = (navigator.language || "en").toLowerCase().split("-")[0];
+            send({ type: "language", code: stored ?? browser });
           } catch {
             // storage blocked: the hello handler still sends the browser's own
           }
@@ -1884,6 +1923,7 @@
             applyPhase("intro");
             startButton.textContent = t("retry");
           } else if (message.type === "hello") {
+            document.body.classList.add("ready");
             viewport = message.viewport;
             // Speech needs the key; silence and a dead mic need an explanation.
             micAllowed = Boolean(message.voice);
@@ -2029,6 +2069,13 @@
         send({ type: "key", action: "up", key: event.key });
       });
 
+      // The page ships its own language table: paint it now, before the socket
+      // even opens, so the first frame is the finished card.
+      if (languages.length) {
+        document.body.classList.add("ready");
+        fillLanguages(languages);
+        syncLanguage(currentLanguage);
+      }
       showSuggest(openers);
 
       // Offset only drifts with the link; a slow ping is enough.

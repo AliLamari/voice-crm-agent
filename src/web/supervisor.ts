@@ -1,5 +1,6 @@
 import { config } from "./config";
 import { fits, recycle, splitBudget, type Health } from "./pool";
+import { indexHtml } from "./page";
 import { VAD_FILES } from "./vad";
 
 /**
@@ -282,7 +283,7 @@ const server = Bun.serve<SocketData>({
       return new Response(font, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=86400" } });
     }
 
-    const page = Bun.file(`${import.meta.dir}/public/index.html`);
+    const page = await indexHtml();
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   },
   websocket: {
@@ -291,7 +292,8 @@ const server = Bun.serve<SocketData>({
     backpressureLimit: 1024 * 1024,
     async open(ws) {
       const data = ws.data;
-      ws.send(JSON.stringify({ type: "status", message: "preparing your demo…" }));
+      // No status line here: the page already says "connecting" in the visitor's
+      // language, and a raw English one would flash during the spawn.
       // A throw here (no port, spawn failed) must still answer the page; a
       // socket that never says anything is a demo that looks frozen.
       const child = await ensure(data.id).catch(() => null);

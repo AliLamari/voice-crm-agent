@@ -28,6 +28,7 @@ import {
 import { readScreen, recordName } from "./screen";
 import { suggestChips } from "./suggest";
 import { verifySaved } from "./verify";
+import { indexHtml } from "./page";
 import { VAD_FILES } from "./vad";
 
 /**
@@ -1165,8 +1166,8 @@ try {
       }
       // Never cached: a stale page is a demo that behaves like last week's
       // build, which reads as a broken demo rather than a cached one.
-      const file = Bun.file(`${import.meta.dir}/public/index.html`);
-      return new Response(file, {
+      const page = await indexHtml();
+      return new Response(page, {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
       });
     },
@@ -1219,9 +1220,15 @@ try {
         );
         // Told before any chunk arrives: the decoder has to exist first.
         ws.send(JSON.stringify({ type: "video", codec: VIDEO_CODEC }));
-        // Without the helper tab nothing will ever arrive; say so instead of
-        // leaving the page on "waiting for browser…".
-        if (!encoder) ws.send(JSON.stringify({ type: "status", message: "encoder tab is not running" }));
+        // The helper tab is opened after login, so it is normal for it to be
+        // missing when the first viewer connects. Only a helper that never
+        // arrives is a problem worth a line.
+        if (!encoder) {
+          setTimeout(() => {
+            if (encoder || ws.readyState !== 1) return;
+            ws.send(JSON.stringify({ type: "status", message: "encoder tab is not running" }));
+          }, 6_000);
+        }
         // A static page emits no screencast frames, so a new viewer would wait
         // for movement; seed one still image and let the encoder key on it.
         if (ready) void seedEncoder();
