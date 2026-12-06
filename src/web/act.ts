@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 
-import { clickWithPointer, pointAt } from "./crm/pointer";
+import { clickWithPointer, highlightTarget, pointAt } from "./crm/pointer";
 import { searchList } from "./crm/search";
 import { matchOption, normalizeOption } from "./options";
 import { recordName } from "./screen";
@@ -287,6 +287,35 @@ export async function typeInto(
   } catch (error) {
     return failure("page-error", messageOf(error));
   }
+}
+
+/**
+ * Rings what the visitor asked about — "where is the table?" — without touching
+ * it. A handle from the last read is the exact thing the model saw; a section
+ * name falls back to its menu item, which is what a person would point at.
+ */
+export async function highlightOnScreen(page: Page, target: string): Promise<ActResult<{ label: string }>> {
+  const wanted = target.trim();
+  if (!wanted) return failure("not-found", "nothing was named to highlight");
+
+  if (HANDLE.test(wanted)) {
+    const resolved = await resolve(page, wanted);
+    if (!resolved.ok) return resolved;
+    const label = resolved.field?.label ?? resolved.action?.label ?? resolved.row?.label ?? wanted;
+    const element = marker(page, wanted);
+    if ((await element.count()) !== 1) {
+      return failure("stale", `"${label}" is no longer on screen as ${wanted}; read the screen again`);
+    }
+    await highlightTarget(page, element);
+    return { ok: true, value: { label } };
+  }
+
+  const section = page.locator("#navbar a").filter({ hasText: wanted }).first();
+  if (!(await section.count())) {
+    return failure("not-found", `"${target}" is not a handle from the last read and no menu item matches it`);
+  }
+  await highlightTarget(page, section);
+  return { ok: true, value: { label: wanted } };
 }
 
 /**

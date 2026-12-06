@@ -131,6 +131,22 @@ export const TOOL_SCHEMA = [
   {
     type: "function",
     function: {
+      name: "highlight",
+      description:
+        "Point at something on screen without touching it: ring it for a few seconds. Use it when the visitor asks where something is, then say where it is in one sentence. The target is a handle from the last readPage (f1, a2, r3) or a section name from the menu.",
+      parameters: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Handle from readPage, e.g. f2 or r1, or a section name." },
+        },
+        required: ["target"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "verify",
       description:
         "Reopen the record that was just saved and report which of the typed values it actually shows. Do this before saying a save is confirmed.",

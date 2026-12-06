@@ -13,7 +13,15 @@ import { systemPromptFor } from "../core/prompt";
 import { DailyCounter } from "../core/spend";
 import { openSection } from "./crm/navigate";
 import { searchList } from "./crm/search";
-import { clickAction, confirmDialog, removeRecord, submitAction, typeInto, type SaveAnswer } from "./act";
+import {
+  clickAction,
+  confirmDialog,
+  highlightOnScreen,
+  removeRecord,
+  submitAction,
+  typeInto,
+  type SaveAnswer,
+} from "./act";
 import { LANGUAGES, languageFor } from "./languages";
 import {
   findGroup,
@@ -795,6 +803,25 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
       }
       case "submit":
         return pressSave(typeof args.actionId === "string" ? args.actionId : "");
+      case "highlight": {
+        if (!config.crm.pointer) {
+          return { ok: false, content: "highlighting is not available in this build", log: "highlight is off" };
+        }
+        const result = await highlightOnScreen(page, typeof args.target === "string" ? args.target : "");
+        if (!result.ok) {
+          return {
+            ok: false,
+            content: `${result.code}: ${result.message}`,
+            log: result.message,
+            ...(result.code === "page-error" ? { as: "error" as const } : {}),
+          };
+        }
+        return {
+          ok: true,
+          content: JSON_RESULT({ highlighted: result.value.label }),
+          log: `highlighted ${result.value.label}`,
+        };
+      }
       case "lookupSection": {
         if (!siteMap) {
           return { ok: false, content: "no site map: run `bun run crawl` first", log: "no site map", as: "error" };
