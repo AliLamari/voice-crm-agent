@@ -471,12 +471,18 @@ let lastActiveAt = Date.now();
 /** Start or restart: a fresh conversation, and the agent speaks first. */
 async function startSession(): Promise<void> {
   if (sessionState === "live") return;
+  // The waits below can outlive this visit: a reload or a recycled engine bumps
+  // `generation` meanwhile, and a greeting meant for the old page must neither
+  // start the new one nor speak into it.
+  const gen = generation;
   // The greeting must not be spoken into a login page: the engine reports ready
   // before the CRM session exists (that is what keeps the card alive while it
   // loads), so Start is where the wait belongs.
   await loginOnce().catch(() => {});
+  if (gen !== generation) return;
   // A demo always begins at Home, whatever the previous page left open.
   await goHome();
+  if (gen !== generation) return;
   generation += 1;
   lastActiveAt = Date.now();
   // A new demo speaks: a muted voice left over from the last one would look
