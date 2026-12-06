@@ -324,15 +324,6 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
       return tell(ws, "nothing was heard in that line — try again");
 
     }
-    // Cyrillic in a language that is not Russian is the one mismatch a script
-    // can prove, whatever the hint was: switch, so the answer, the voice and
-    // the next chips are understood. The recognizer transcribes the source
-    // language even when the wrong hint is forced, so this fires on a correct
-    // transcript too, not only on a rescued one.
-    if (/\p{Script=Cyrillic}{2,}/u.test(text) && languageCode !== "ru") {
-      console.log(`language ru: heard Cyrillic while set to ${languageCode}`);
-      applyLanguage("ru");
-    }
     // The words are not logged: the card promises nothing said is stored, and
     // under systemd the console is a file. A length still tells an empty
     // transcript from a wrong one.
@@ -980,7 +971,16 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
       const recordId = session ? /\/view\/([A-Za-z0-9]+)/.exec(session.page.url())?.[1] : undefined;
       if (!aboutDraft && recordId) gate.armDelete(recordId);
     } else if (isNo(clean)) gate.withdraw();
-    const summary = await runTurn({ llm, toolbox, messages: conversation, text: clean, say: emit });
+    // The model mirrors the language of the line it is answering, so the
+    // chosen language is repeated on every turn, next to the line itself. The
+    // visitor still sees their own words: this is the prompt, not the chat.
+    const summary = await runTurn({
+      llm,
+      toolbox,
+      messages: conversation,
+      text: `${clean}\n\n(Answer in ${currentLanguage().name} only, even if this line is in another language.)`,
+      say: emit,
+    });
     daily.take(dayKey());
     saveUsage();
     console.log(

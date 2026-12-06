@@ -173,10 +173,12 @@ Two regions:
   otherwise English, and a manual choice is remembered in the browser. The
   choice drives everything — the greeting, the three openers, the speech
   recognizer, every reply and every suggestion — and is never inferred from what
-  was said. The app's own chrome stays English. One rescue exists: a spoken line
-  that comes back in Cyrillic while another language is chosen switches the
-  session to Russian, so a Russian visitor who never touched the picker is still
-  understood; the picker follows.
+  was said. The app's own chrome follows the same choice, and the choice is
+  repeated to the model with every line. Nothing else changes it: a line spoken
+  in another language is recognised (the recognizer copes with the language
+  hint), but the reply stays in the chosen language — one stray Russian word
+  used to turn every later answer Russian, and the model mirrors whichever
+  language it is answering unless told again each turn.
 - **Suggestions are written from the screen**, not from a fixed list: after
   every answer a small model proposes three short lines for what is on screen
   now ("Show recent activity", "What is this record?"), and the strip swaps to

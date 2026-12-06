@@ -583,11 +583,15 @@ the spoken language even when a wrong `language` hint is forced (Russian audio
 with `language: "en"` came back as `"Открой контакты."`), so the recognizer is not
 the fragile part — dropping non-Latin text was. Two guards remain. A transcript
 that is empty or an echo of the prompt is retried once without a language hint;
-if that fails too, no turn is made. And a transcript with Cyrillic while the
-session is not Russian switches the session to `ru` through `applyLanguage`, so
-the reply, the voice and the next chips are in the language that was actually
-spoken. Latin languages cannot be told apart by script, and no detector is
-guessed at: the picker is the answer there.
+if that fails too, no turn is made. Nothing switches the session language after
+that: early versions moved to Russian on any Cyrillic transcript, and one Russian
+line then turned every later English answer Russian. The picker is the only
+thing that changes the language, so a visitor always gets what they chose — the
+recognizer copes with the wrong hint by itself (measured above). The choice is
+also repeated next to every user line, because the model otherwise mirrors the
+line it is answering: measured, Russian input in an English session came back
+Russian until the reminder was added, and English in a Russian session did the
+same.
 
 **Voice off is the visitor's switch.** The avatar in the chat head sends
 `{ type: "mute" }`; the server drops the line before synthesis, so a muted demo
