@@ -166,6 +166,9 @@ async function spawn(id: string): Promise<Child | null> {
         // per instance, so the file must be too or five processes fight over it.
         BROWSER_PROFILE: `.browser-profile-demo-${port}`,
         VOICE_USAGE_FILE: `.data/usage-${port}.json`,
+        // Visitors see the agent's arrow and click wave; the gates spawn their
+        // own engines without this and keep their timings untouched.
+        CRM_POINTER: "1",
         VOICE_DAILY_TURNS: String(perDemoTurns),
         VOICE_DAILY_CHARS: String(perDemoChars),
       },

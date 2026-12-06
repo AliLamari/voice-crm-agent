@@ -1,6 +1,7 @@
 import type { CDPSession, Page } from "playwright";
 import { config } from "./config";
 import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
+import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
 import { looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
@@ -1647,6 +1648,17 @@ async function init(): Promise<void> {
   await loadUsage();
   session = await openSession();
   page = session.page;
+  if (config.crm.pointer) {
+    // The page reports a flip — "the hand is on something pressable" — and the
+    // panel turns its canvas cursor into a hand. One message per flip, none per
+    // movement: the frame itself is drawn inside the page.
+    await session.context
+      .exposeBinding("__agentHover", (_source, on: boolean) => {
+        broadcast(JSON.stringify({ type: "cursor", shape: on ? "pointer" : "default" }));
+      })
+      .catch(() => {});
+    await installHover(page);
+  }
   console.log(`launched in ${Date.now() - started}ms`);
 
   // Chromium is a separate process and it dies on its own terms. Watching it

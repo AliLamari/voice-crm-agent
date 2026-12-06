@@ -57,6 +57,12 @@ export const config = {
     skipLogin: process.env.SKIP_LOGIN === "1",
     /** OSCROLL=1 enables Chromium's non-root overscroll; kept for experiments. */
     overscrollEffect: process.env.OSCROLL === "1",
+    /**
+     * Draws the agent's arrow, the click wave and the highlight ring inside the
+     * page, so they land in the stream. The demo supervisor turns it on; the
+     * gates leave it off and keep their timings.
+     */
+    pointer: process.env.CRM_POINTER === "1",
   },
 
   stream: {

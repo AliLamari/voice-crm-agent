@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 
+import { clickWithPointer, pointAt } from "./crm/pointer";
 import { searchList } from "./crm/search";
 import { matchOption, normalizeOption } from "./options";
 import { recordName } from "./screen";
@@ -82,6 +83,7 @@ export async function typeInto(
     }
 
     if (field.type === "checkbox") {
+      await pointAt(page, target);
       await target.setChecked(/^(true|yes|1)$/i.test(value), { timeout: 10_000 });
     } else if (field.type === "select") {
       // A selectize enum: open it, read the options, take the matching one. An
@@ -93,7 +95,7 @@ export async function typeInto(
       // empty after a wrong value. Every enum option is already in the DOM, so
       // a match and a click are enough.
       const box = target.locator(".selectize-input").first();
-      await box.click({ timeout: 10_000 });
+      await clickWithPointer(page, box, { timeout: 10_000 });
       const dropdown = page.locator(".selectize-dropdown:visible").last();
       await dropdown.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
 
@@ -125,7 +127,7 @@ export async function typeInto(
           `no option matches "${value}" in ${field.label}; options: ${labels.slice(0, 8).join(", ")}`,
         );
       }
-      await dropdown.locator(".option").nth(options[index]!.position).click({ timeout: 10_000 });
+      await clickWithPointer(page, dropdown.locator(".option").nth(options[index]!.position), { timeout: 10_000 });
       const chosen = labels[index]!;
 
       // Selectize rebuilds the control on a choice and the handle goes with it,
@@ -251,7 +253,9 @@ export async function typeInto(
         );
       }
 
-      await modal.locator(".list-row").nth(index).locator('a[href*="/view/"]').first().click({ timeout: 10_000 });
+      await clickWithPointer(page, modal.locator(".list-row").nth(index).locator('a[href*="/view/"]').first(), {
+        timeout: 10_000,
+      });
       await modal.waitFor({ state: "hidden", timeout: 8_000 }).catch(() => {});
 
       // Typing a name without picking a record leaves the hidden id empty, and
@@ -272,6 +276,7 @@ export async function typeInto(
       }
       return { ok: true, value: { field: field.name, value: chosen, onForm: screen.kind === "form" } };
     } else {
+      await pointAt(page, target);
       await target.fill(value, { timeout: 10_000 });
     }
 
@@ -304,7 +309,7 @@ export async function clickAction(
       if ((await link.count()) !== 1) {
         return failure("stale", `"${resolved.row.label}" is no longer on screen; read the screen again`);
       }
-      await link.click({ timeout: 10_000 });
+      await clickWithPointer(page, link, { timeout: 10_000 });
       try {
         await page.waitForFunction(() => /\/view\//.test(location.hash), null, { timeout: 15_000 });
       } catch {
@@ -327,7 +332,7 @@ export async function clickAction(
       return failure("stale", `"${action.label}" is no longer on screen as ${actionId}; read the screen again`);
     }
 
-    await target.click({ timeout: 10_000 });
+    await clickWithPointer(page, target, { timeout: 10_000 });
     return { ok: true, value: { label: action.label, role: action.role, where: action.where } };
   } catch (error) {
     return failure("page-error", messageOf(error));
@@ -411,7 +416,7 @@ export async function submitAction(
       return failure("stale", `"${action.label}" is no longer on screen as ${actionId}; read the screen again`);
     }
 
-    await target.click({ timeout: 10_000 });
+    await clickWithPointer(page, target, { timeout: 10_000 });
     return { ok: true, value: await saveAnswer(page, actionId) };
   } catch (error) {
     return failure("page-error", messageOf(error));
@@ -432,7 +437,7 @@ export async function confirmDialog(page: Page): Promise<ActResult<SaveAnswer>> 
     const target = marker(page, create.id);
     if ((await target.count()) !== 1) return failure("stale", "the dialog changed; read the screen again");
 
-    await target.click({ timeout: 10_000 });
+    await clickWithPointer(page, target, { timeout: 10_000 });
     return { ok: true, value: await saveAnswer(page) };
   } catch (error) {
     return failure("page-error", messageOf(error));

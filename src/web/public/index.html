@@ -2117,6 +2117,10 @@
             // Round trip plus half is the offset; the error is one-way jitter.
             const rtt = Date.now() - message.t;
             clockOffset = message.now + rtt / 2 - Date.now();
+          } else if (message.type === "cursor") {
+            // Our own pointer is over a pressable thing inside the CRM: the
+            // canvas shows a hand, the same way the page itself would.
+            canvas.style.cursor = message.shape === "pointer" ? "pointer" : "default";
           } else if (message.type === "box") {
             drawBox(message.box);
           } else if (message.type === "error") {

@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 
 import { APP_URL } from "./browser";
+import { clickWithPointer, pointAt } from "./pointer";
 import type { ActionResult } from "../result";
 
 /**
@@ -27,7 +28,7 @@ export async function openSection(page: Page, route: string): Promise<ActionResu
       if (!routed) {
         // No Backbone (a different shell): the Home tab is the same action.
         const home = page.locator('#navbar a[href="#"]').first();
-        if (await home.count()) await home.click();
+        if (await home.count()) await clickWithPointer(page, home);
         else await page.goto(APP_URL, { waitUntil: "domcontentloaded", timeout: 20_000 });
       }
       await page.locator("#navbar").first().waitFor({ state: "attached", timeout: 20_000 });
@@ -35,6 +36,10 @@ export async function openSection(page: Page, route: string): Promise<ActionResu
       await page.waitForTimeout(700);
       return { ok: true, value: { url: page.url() } };
     }
+    // The agent walks to the menu item before the page changes: the arrow is
+    // what tells the visitor where the section came from.
+    const item = page.locator(`#navbar a[href="${route}"]`).first();
+    if (await item.count()) await pointAt(page, item);
     await page.goto(`${APP_URL}${route}`, { waitUntil: "domcontentloaded", timeout: 20_000 });
     await page.locator("#navbar").first().waitFor({ state: "attached", timeout: 20_000 });
     // The shell appears before the view paints; the next tool call re-reads the
