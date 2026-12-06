@@ -969,6 +969,11 @@
       let vadSession = null;
       let vadSpeech = false; // the model hears speech right now
       let heardSpeech = false; // this capture window contained any
+      // If the model hears nothing in several windows while the energy says
+      // someone is talking, it is not trusted to drop captures any more: a deaf
+      // demo is worse than a noisy one.
+      let vadMisses = 0;
+      let vadTrusted = true;
       // intro → live → ended. The composer is only open while live.
       let phase = "intro";
       // Without a key nothing can run, so the composer is closed instead of
@@ -1324,15 +1329,14 @@
             pauseStream: async () => {},
             resumeStream: async () => micStream,
             startOnLoad: false,
-            // 0.6 to start, 0.45 to keep: a clap does not hold either, and the
-            // 256 ms redemption window stops the note from flickering.
-            positiveSpeechThreshold: 0.6,
-            negativeSpeechThreshold: 0.45,
-            redemptionFrames: 8,
-            // Three frames (~96 ms) before speech counts, so a knock that the
-            // model briefly likes is not a sentence.
-            minSpeechFrames: 3,
-            preSpeechPadFrames: 10,
+            // The library's own defaults (0.3 / 0.25, 1400 ms redemption,
+            // 400 ms of speech to count). They are tuned for real voices; a
+            // stricter 0.6/0.45 bar made a normal microphone look silent.
+            positiveSpeechThreshold: 0.3,
+            negativeSpeechThreshold: 0.25,
+            redemptionFrames: 44,
+            minSpeechFrames: 13,
+            preSpeechPadFrames: 25,
             onSpeechRealStart: () => {
               heardSpeech = true;
               vadSpeech = true;
@@ -1381,10 +1385,10 @@
           VAD.threshold = Math.min(0.05, Math.max(0.008, average * 3));
           noise = [];
         }
-        if (speaking && !vadReady) {
-          // Fallback barge-in until the model is loaded: 150 ms of sustained
-          // voice over the agent cuts it off. With the model on, its own
-          // speech detection does this, and a clap no longer counts.
+        if (speaking) {
+          // Barge-in stays on energy as well: the model covers the indicator and
+          // the transcription gate, but a visitor has to be able to cut the
+          // agent off even when the model is quiet or still loading.
           loudTicks = rms > VAD.threshold ? loudTicks + 1 : 0;
           if (loudTicks < 3) return;
           loudTicks = 0;
@@ -1429,13 +1433,26 @@
           }
           // 4 ticks at 50 ms = 200 ms of voice. Below that it is a knock, a
           // keyboard, or the tail of the agent's own audio, not a sentence.
-          if (vadReady && !hadSpeech) {
+          if (vadReady && vadTrusted && !hadSpeech) {
             // The model heard no speech in this window: a clap, a door, the
             // tail of the agent's own audio. Not sent, not transcribed, not
             // billed — and it cannot turn into a made-up sentence.
+            vadMisses += 1;
+            if (vadMisses >= 4) {
+              vadTrusted = false;
+              console.warn("vad: nothing detected in four windows — captures are sent again");
+            }
             console.log(`vad: dropped ${blob.size}B of noise`);
             micLabel("micListening", true);
-          } else if (voiceTicks >= 4 && blob.size >= VAD.minBytes) void sendUtterance(blob);
+          } else if (voiceTicks >= 4 && blob.size >= VAD.minBytes) {
+            // Speech restores trust: the fallback is for a machine where the
+            // model stays deaf, not a permanent downgrade.
+            if (hadSpeech) {
+              vadMisses = 0;
+              vadTrusted = true;
+            }
+            void sendUtterance(blob);
+          }
           else micLabel("micListening", true);
           voiceTicks = 0;
         };

@@ -370,13 +370,15 @@ for an interrupt/pause UI that can act on it.
 
 **Speech, not volume.** The browser runs Silero VAD v6 (`@ricky0123/vad-web` over
 `onnxruntime-web`, both served from `node_modules` at `/vendor/vad/`) inside an
-audio worklet: 32 ms frames, `positiveSpeechThreshold` 0.6 to start and 0.45 to
-hold, eight redemption frames. It drives the `hearing you…` line, the barge-in
+audio worklet: 32 ms frames, the library's own thresholds (0.3 to start, 0.25 to
+hold, 1400 ms redemption, 400 ms of speech to count) — a stricter bar made a
+normal microphone look silent. It drives the `hearing you…` line, the barge-in
 that cuts the agent off, and one decision energy cannot make — the capture window
 is dropped instead of transcribed when the model heard no speech in it. An energy
-threshold stays underneath as a fallback for the first second, and forever if the
+threshold stays underneath for the first second, for barge-in, and forever if the
 model cannot load; a capture is capped at 15 s so a loud room cannot hold the
-recorder open. Measured with a synthetic microphone: a room with six claps gives
+recorder open, and four speechless windows in a row stop the drop gate (a deaf
+demo is worse than a noisy one) until speech is heard again. Measured with a synthetic microphone: a room with six claps gives
 zero `hearing you…` ticks and six dropped windows; spoken Russian gives 39 ticks,
 one STT request at 819 ms and the right turn. The limit is honest: any VAD
 distinguishes speech from noise, not the visitor's voice from another person

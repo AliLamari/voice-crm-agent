@@ -1043,8 +1043,12 @@ try {
           headers: { "content-type": "font/woff2", "cache-control": "public, max-age=86400" },
         });
       }
+      // Never cached: a stale page is a demo that behaves like last week's
+      // build, which reads as a broken demo rather than a cached one.
       const file = Bun.file(`${import.meta.dir}/public/index.html`);
-      return new Response(file, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(file, {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
     },
     websocket: {
       // Dropping bounds the queue, it does not repair anything: chunks are
