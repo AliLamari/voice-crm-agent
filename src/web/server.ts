@@ -524,6 +524,9 @@ function endSession(): void {
 function resetForPage(): void {
   generation += 1;
   sessionState = "intro";
+  // The engine's clock belongs to the visit, not to the process: a handed-over
+  // engine must not look idle since the previous visitor's last turn.
+  lastActiveAt = Date.now();
   suggestSerial += 1;
   gate.close();
   conversation = freshConversation();
