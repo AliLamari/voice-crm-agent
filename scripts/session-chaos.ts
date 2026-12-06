@@ -114,8 +114,15 @@ type Tab = { ctx: BrowserContext; page: Page };
  * scenario can close a tab in the middle of a turn instead of guessing a delay.
  */
 const instrument = () => {
-  const w = window as unknown as { __busy: boolean; __sockets: WebSocket[] };
+  const w = window as unknown as {
+    __busy: boolean;
+    __reassign: number;
+    __msgs: string[];
+    __sockets: WebSocket[];
+  };
   w.__busy = false;
+  w.__reassign = 0;
+  w.__msgs = [];
   w.__sockets = [];
   const Native = w as unknown as { WebSocket: typeof WebSocket };
   const Original = Native.WebSocket;
@@ -127,6 +134,11 @@ const instrument = () => {
       try {
         const message = JSON.parse(event.data) as { type?: string; busy?: boolean };
         if (message.type === "turn" && message.busy) w.__busy = true;
+        if (message.type === "reassign") w.__reassign += 1;
+        const seen = message as { type?: string; code?: string; language?: string; session?: string };
+        if (["hello", "language", "session"].includes(seen.type ?? "") && w.__msgs.length < 20) {
+          w.__msgs.push(`${seen.type}:${seen.language ?? seen.session ?? seen.code ?? ""}`);
+        }
       } catch {
         // not ours
       }
@@ -138,9 +150,19 @@ const instrument = () => {
   Native.WebSocket = Wrapped;
 };
 
-async function openPage(browser: Browser, label: string): Promise<Tab> {
+async function openPage(browser: Browser, label: string, copiedId?: string): Promise<Tab> {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 }, locale: "en-US" });
   await ctx.addInitScript(instrument);
+  // A duplicated tab copies storage, so its id is the first tab's id.
+  if (copiedId) {
+    await ctx.addInitScript((id: string) => {
+      try {
+        sessionStorage.setItem("cedric-demo-session", id);
+      } catch {
+        // storage blocked: the page will make its own id
+      }
+    }, copiedId);
+  }
   const page = await ctx.newPage();
   await page.goto(SITE, { waitUntil: "domcontentloaded" });
   await until(() => page.evaluate(() => document.body.classList.contains("ready")), 20_000, `${label}: hello`);
@@ -246,6 +268,7 @@ async function inheritance(browser: Browser): Promise<Result> {
   const after = await view(b.page);
   await shot(b.page, "2-started");
 
+  const msgs = await b.page.evaluate(() => (window as unknown as { __msgs: string[] }).__msgs);
   const ok =
     aViews.muted &&
     before.card &&
@@ -258,7 +281,7 @@ async function inheritance(browser: Browser): Promise<Result> {
   return {
     name: "2 inheritance",
     ok,
-    detail: `A: de+muted; B: lang=${before.lang} title="${before.title}" muted=${before.muted} lines=${before.lines} greeting "${after.agent.slice(0, 30)}"`,
+    detail: `A: de+muted; B: lang=${before.lang} title="${before.title}" muted=${before.muted} lines=${before.lines} greeting "${after.agent.slice(0, 30)}" msgs ${JSON.stringify(msgs.slice(0, 6))}`,
   };
 }
 
@@ -351,6 +374,90 @@ async function busyThenSlot(browser: Browser): Promise<Result> {
   };
 }
 
+/** A duplicated tab carries the first tab's id: it must get a demo of its own. */
+async function duplicateTab(browser: Browser): Promise<Result> {
+  const a = await openPage(browser, "D-A");
+  await start(a.page, "D-A");
+  const before = await view(a.page);
+  const fullId = await a.page.evaluate(() => sessionStorage.getItem("cedric-demo-session") ?? "");
+  const b = await openPage(browser, "D-B", fullId);
+  await sleep(1_500);
+  const bView = await view(b.page);
+  const sent = await b.page.evaluate(() => (window as unknown as { __reassign: number }).__reassign);
+  const aAfter = await view(a.page);
+  await shot(b.page, "5-duplicate");
+  await a.ctx.close();
+  await b.ctx.close();
+
+  const ok =
+    sent >= 1 &&
+    bView.card &&
+    bView.id !== before.id &&
+    aAfter.id === before.id &&
+    aAfter.lines === before.lines &&
+    !aAfter.card;
+  return {
+    name: "5 duplicate tab",
+    ok,
+    detail: `B sent away ${sent}x, id ${before.id}→${bView.id}; A kept id=${aAfter.id} lines=${aAfter.lines} card=${aAfter.card}`,
+  };
+}
+
+/** Two reloads in a row: a new visit each time, the same warm engine, no handover. */
+async function doubleReload(browser: Browser): Promise<Result> {
+  const a = await openPage(browser, "R");
+  await start(a.page, "R");
+  const before = await view(a.page);
+  const engines = enginesStarted();
+  for (let i = 0; i < 2; i += 1) {
+    await a.page.reload({ waitUntil: "domcontentloaded" });
+    await until(() => a.page.evaluate(() => document.body.classList.contains("ready")), 20_000, "reload hello");
+    await sleep(600);
+  }
+  const reassigned = await a.page.evaluate(() => (window as unknown as { __reassign: number }).__reassign);
+  const after = await view(a.page);
+  await shot(a.page, "6-after-reloads");
+  await a.ctx.close();
+
+  const ok = reassigned === 0 && after.id === before.id && after.card && after.lines === 0 && enginesStarted() === engines;
+  return {
+    name: "6 double reload",
+    ok,
+    detail: `reassigned=${reassigned}; id ${before.id}→${after.id}; card=${after.card} lines=${after.lines}; engines ${engines}→${enginesStarted()}`,
+  };
+}
+
+/** Start → End three times in one tab: one greeting per visit, no new browser. */
+async function startEndLoop(browser: Browser): Promise<Result> {
+  const a = await openPage(browser, "S");
+  const lines: number[] = [];
+  let engines = 0;
+  for (let i = 0; i < 3; i += 1) {
+    await start(a.page, `S${i}`);
+    // The first engine exists by now; every later visit must reuse it.
+    if (i === 0) {
+      await sleep(300);
+      engines = enginesStarted();
+    }
+    lines.push((await view(a.page)).lines);
+    await a.page.locator("#end").click();
+    await until(async () => (await view(a.page)).card, 10_000, "thanks card");
+    await sleep(400);
+  }
+  await start(a.page, "S3");
+  await sleep(300);
+  const final = await view(a.page);
+  await shot(a.page, "7-restarted");
+  await a.ctx.close();
+
+  const ok = lines.every((count) => count === 1) && final.lines === 1 && enginesStarted() === engines;
+  return {
+    name: "7 start/end x3",
+    ok,
+    detail: `lines per visit ${JSON.stringify(lines)}; engines ${engines}→${enginesStarted()}`,
+  };
+}
+
 /* ---------- run ---------- */
 
 await Bun.$`mkdir -p ${SHOTS}`.quiet();
@@ -364,6 +471,9 @@ const scenarios: Array<[string, Record<string, string>, (b: Browser) => Promise<
   // path needs cards that are *not*, so the two run with their own window.
   ["4a", { INTRO_REUSE_MS: "3000" }, parkedTabs],
   ["4b", { INTRO_REUSE_MS: "60000" }, busyThenSlot],
+  ["5", {}, duplicateTab],
+  ["6", {}, doubleReload],
+  ["7", {}, startEndLoop],
 ];
 
 try {
