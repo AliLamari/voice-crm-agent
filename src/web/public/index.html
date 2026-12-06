@@ -772,8 +772,6 @@
       let firstConnect = true;
       // All five demos are taken: no point reconnecting every second.
       let busy = false;
-      // The supervisor recycled this demo on purpose; only Start reconnects.
-      let closedByServer = false;
       // A Start pressed while the socket was closed runs once it opens.
       let startAfterOpen = false;
       // A Start is on its way to the server: a hello that still says "intro"
@@ -783,7 +781,6 @@
       // connection that reconnects every second.
       let retryTimer = 0;
       let retryIn = 0;
-      let retryDelay = 10;
       const chatNote = document.getElementById("chat-note");
       const noteDot = document.getElementById("note-dot");
       const voiceButton = document.getElementById("voice");
@@ -1323,7 +1320,7 @@
       /** A polite wait: one retry every ten seconds, with the seconds on the button. */
       function scheduleRetry() {
         clearInterval(retryTimer);
-        retryIn = retryDelay;
+        retryIn = 10;
         renderCard();
         retryTimer = setInterval(() => {
           retryIn -= 1;
@@ -1979,7 +1976,6 @@
         stageWait.classList.add("on");
 
         ws.onopen = () => {
-          closedByServer = false;
           busy = false;
           clearRetry();
           showState(t("waiting"), "wait");
@@ -2018,7 +2014,6 @@
             // take the slot straight back and keep a browser alive for nobody.
             // An ended demo keeps its "thanks" card; a live one that was
             // recycled comes back to the plain start.
-            closedByServer = true;
             applyPhase(phase === "ended" ? "ended" : "intro");
             showState(t("ready"), "");
             return;
