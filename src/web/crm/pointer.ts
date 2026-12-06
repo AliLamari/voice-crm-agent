@@ -27,7 +27,6 @@ type PointerApi = {
   y: number;
   place: (x: number, y: number) => void;
   ring: (box: Box, ms: number) => void;
-  clearRing: () => void;
   ripple: (x: number, y: number) => void;
 };
 
@@ -74,10 +73,6 @@ function installLayer(input: { accent: string }): void {
       ring.style.height = `${box.height + 8}px`;
       window.clearTimeout(ringTimer);
       if (ms > 0) ringTimer = window.setTimeout(() => (ring.style.display = "none"), ms);
-    },
-    clearRing() {
-      window.clearTimeout(ringTimer);
-      ring.style.display = "none";
     },
     ripple(x, y) {
       const started = performance.now();
@@ -132,10 +127,6 @@ function showRing(input: { box: Box; ms: number }): void {
   (window as unknown as { __agentPointer: PointerApi }).__agentPointer.ring(input.box, input.ms);
 }
 
-function clearRing(): void {
-  (window as unknown as { __agentPointer?: PointerApi }).__agentPointer?.clearRing();
-}
-
 function clickWave(input: { box: Box }): void {
   const state = (window as unknown as { __agentPointer: PointerApi }).__agentPointer;
   state.ripple(input.box.x + input.box.width / 2, input.box.y + input.box.height / 2);
@@ -184,13 +175,6 @@ export async function highlightTarget(page: Page, target: Locator, ms = HOLD_MS)
   if (!box) return;
   await page.evaluate(installLayer, { accent: ACCENT }).catch(() => {});
   await page.evaluate(showRing, { box, ms }).catch(() => {});
-}
-
-/** Drops the ring early (a new answer replaces the old one). */
-export async function clearHighlight(page: Page): Promise<void> {
-  if (!config.crm.pointer) return;
-  await page.evaluate(installLayer, { accent: ACCENT }).catch(() => {});
-  await page.evaluate(clearRing).catch(() => {});
 }
 
 /**
