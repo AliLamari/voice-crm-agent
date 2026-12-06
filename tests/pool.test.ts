@@ -69,6 +69,22 @@ describe("recycle", () => {
     expect(recycle(health({ busy: true, lastActiveAt: now - 40 * MINUTE }), child(), now, limits)).toBeNull();
   });
 
+  test("ended wins over busy: a finished demo frees its slot", () => {
+    expect(recycle(health({ state: "ended", busy: true }), child({ endedAt: now - 3 * MINUTE }), now, limits)).toBe(
+      "stop",
+    );
+  });
+
+  test("a demo with no activity timestamp yet is not idle", () => {
+    expect(recycle(health({ lastActiveAt: undefined }), child(), now, limits)).toBeNull();
+  });
+
+  test("the boundaries themselves are not a stop", () => {
+    expect(recycle(health({ state: "ended" }), child({ endedAt: now - 2 * MINUTE }), now, limits)).toBeNull();
+    expect(recycle(health({ lastActiveAt: now - 30 * MINUTE }), child(), now, limits)).toBeNull();
+    expect(recycle(health({ clients: 0 }), child({ lastSeen: now - 10 * MINUTE }), now, limits)).toBeNull();
+  });
+
   test("a tab left open all night is recycled on inactivity", () => {
     expect(recycle(health({ clients: 1, lastActiveAt: now - 29 * MINUTE }), child(), now, limits)).toBeNull();
     expect(recycle(health({ clients: 1, lastActiveAt: now - 31 * MINUTE }), child(), now, limits)).toBe("stop");

@@ -1075,6 +1075,7 @@ try {
       if (pathname === "/__health") {
         return Response.json({
           ok: true,
+          pid: process.pid,
           ready,
           loggedIn,
           state: sessionState,

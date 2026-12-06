@@ -735,6 +735,10 @@
       })();
       // All five demos are taken: no point reconnecting every second.
       let busy = false;
+      // The supervisor recycled this demo on purpose; only Start reconnects.
+      let closedByServer = false;
+      // A Start pressed while the socket was closed runs once it opens.
+      let startAfterOpen = false;
       const chatNote = document.getElementById("chat-note");
       const noteDot = document.getElementById("note-dot");
       const voiceButton = document.getElementById("voice");
@@ -1589,10 +1593,14 @@
         send({ type: "mute", on: voiceMuted });
       });
 
-      startButton.addEventListener("click", () => {
+      /** Start works on a closed socket too: the demo may have been recycled. */
+      function begin() {
         if (busy) {
           busy = false;
           startButton.textContent = t("start");
+        }
+        if (!socket || socket.readyState !== 1) {
+          startAfterOpen = true;
           connect();
           return;
         }
@@ -1600,7 +1608,9 @@
         applyPhase("live");
         void startMic();
         sayInput.focus();
-      });
+      }
+
+      startButton.addEventListener("click", begin);
 
       endButton.addEventListener("click", () => {
         send({ type: "end" });
@@ -1609,11 +1619,8 @@
       });
 
       againButton.addEventListener("click", () => {
-        send({ type: "start" });
         donePanel.hidden = true;
-        applyPhase("live");
-        void startMic();
-        sayInput.focus();
+        begin();
       });
 
       sayInput.addEventListener("keydown", (event) => {
@@ -1820,18 +1827,22 @@
         // handler scheduling a second connection: two sockets, two viewers.
         clearTimeout(reconnectTimer);
         if (socket) {
+          // Its handlers would see the *new* global state and reconnect again.
+          socket.onclose = null;
           try {
             socket.close();
           } catch {
             // already closed
           }
         }
-        socket = new WebSocket(
+        const ws = new WebSocket(
           `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?s=${encodeURIComponent(sessionId)}`,
         );
-        socket.binaryType = "blob";
+        socket = ws;
+        ws.binaryType = "blob";
 
-        socket.onopen = () => {
+        ws.onopen = () => {
+          closedByServer = false;
           showState(t("waiting"), "wait");
           // The stored choice goes out before the app answers anything: a
           // visitor who clicks Start while the demo is still warming up must
@@ -1842,13 +1853,29 @@
           } catch {
             // storage blocked: the hello handler still sends the browser's own
           }
+          if (startAfterOpen) {
+            startAfterOpen = false;
+            send({ type: "start" });
+            applyPhase("live");
+            void startMic();
+          }
         };
-        socket.onclose = () => {
+        ws.onclose = (event) => {
+          // Only the live socket decides what happens next.
+          if (ws !== socket) return;
+          if (event.code === 4001) {
+            // The supervisor recycled this demo: reconnecting on its own would
+            // take the slot straight back and keep a browser alive for nobody.
+            closedByServer = true;
+            applyPhase("intro");
+            showState(t("ready"), "");
+            return;
+          }
           if (busy) return;
           showState(t("disconnected"), "down");
           reconnectTimer = setTimeout(connect, 1000);
         };
-        socket.onmessage = async (event) => {
+        ws.onmessage = async (event) => {
           if (event.data instanceof Blob) {
             await handleVideo(event.data);
             return;
@@ -1868,6 +1895,9 @@
             showState(t("busy"), "warn");
             startButton.textContent = t("retry");
             chatNote.textContent = t("busy");
+            // The retry button lives on the intro card; on the done panel it
+            // would be invisible and the page would look frozen.
+            applyPhase("intro");
           } else if (message.type === "hello") {
             viewport = message.viewport;
             // Speech needs the key; silence and a dead mic need an explanation.

@@ -47,9 +47,11 @@ type Child = {
 };
 
 const children = new Map<string, Child>();
+/** Spawned but not ready yet: the pid file and shutdown must see these too. */
+const spawned = new Map<string, Child>();
 const starting = new Map<string, Promise<Child | null>>();
 const usedPorts = new Set<number>();
-const stopping = new Set<string>();
+const stopping = new Set<Child>();
 let shuttingDown = false;
 
 const short = (id: string) => id.replace(/-/g, "").slice(0, 6);
@@ -71,7 +73,7 @@ const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS, 8_000);
 /** What this supervisor started, so a hard restart does not orphan browsers. */
 const PID_FILE = ".data/demo-pids";
 const writePids = () =>
-  Bun.write(PID_FILE, [...children.values()].map((child) => `${child.proc.pid}:${child.port}`).join("\n")).catch(() => {});
+  Bun.write(PID_FILE, [...spawned.values()].map((child) => `${child.proc.pid}:${child.port}`).join("\n")).catch(() => {});
 
 function pipeLogs(child: Child): void {
   const prefix = `[demo ${short(child.id)}]`;
@@ -124,6 +126,8 @@ async function spawn(id: string): Promise<Child | null> {
       stderr: "pipe",
     });
     const child: Child = { id, port, token, proc, lastSeen: Date.now(), bornAt: Date.now(), endedAt: null };
+    spawned.set(id, child);
+    void writePids();
     pipeLogs(child);
 
     const deadline = Date.now() + 45_000;
@@ -138,10 +142,9 @@ async function spawn(id: string): Promise<Child | null> {
       await Bun.sleep(300);
     }
     if (ready) {
-      // Registered only once it can answer: a second tab that arrives during
-      // startup waits for the same promise instead of talking to a dead page.
+      // Registered as ready only now: a second tab that arrives during startup
+      // waits for the same promise instead of talking to a dead page.
       children.set(id, child);
-      void writePids();
       console.log(`demo ${short(id)} ready on :${port} in ${Date.now() - started}ms`);
       return child;
     }
@@ -152,7 +155,9 @@ async function spawn(id: string): Promise<Child | null> {
       // already gone
     }
     await proc.exited.catch(() => {});
+    spawned.delete(id);
     usedPorts.delete(port);
+    void writePids();
   }
   return null;
 }
@@ -173,9 +178,10 @@ async function ensure(id: string): Promise<Child | null> {
 
 /** Gives the CRM back (the engine deletes what this demo created), then kills it. */
 async function stop(child: Child): Promise<void> {
-  if (stopping.has(child.id)) return;
-  stopping.add(child.id);
+  if (stopping.has(child)) return;
+  stopping.add(child);
   children.delete(child.id);
+  spawned.delete(child.id);
   try {
     await fetch(`http://127.0.0.1:${child.port}/__end`, {
       method: "POST",
@@ -192,9 +198,19 @@ async function stop(child: Child): Promise<void> {
   }
   // The port is free only when the process is: handing it to a new engine
   // earlier made the new one fail to bind and the visitor saw "busy".
-  await Promise.race([child.proc.exited, Bun.sleep(5_000)]).catch(() => {});
+  const gone = await Promise.race([child.proc.exited.then(() => true), Bun.sleep(5_000).then(() => false)]).catch(() => false);
+  if (!gone) {
+    // A hung engine still holds its port; killing it hard is the only way to
+    // hand that port to the next visitor.
+    try {
+      child.proc.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+    await child.proc.exited.catch(() => {});
+  }
   usedPorts.delete(child.port);
-  stopping.delete(child.id);
+  stopping.delete(child);
   void writePids();
   console.log(`demo ${short(child.id)} stopped (:${child.port})`);
 }
@@ -205,6 +221,7 @@ setInterval(() => {
   for (const child of [...children.values()]) {
     if (child.proc.exitCode !== null) {
       children.delete(child.id);
+      spawned.delete(child.id);
       usedPorts.delete(child.port);
       void writePids();
       console.log(`demo ${short(child.id)} exited (${child.proc.exitCode})`);
@@ -272,9 +289,15 @@ const server = Bun.serve<SocketData>({
     async open(ws) {
       const data = ws.data;
       ws.send(JSON.stringify({ type: "status", message: "preparing your demo…" }));
-      const child = await ensure(data.id);
+      // A throw here (no port, spawn failed) must still answer the page; a
+      // socket that never says anything is a demo that looks frozen.
+      const child = await ensure(data.id).catch(() => null);
       if (!child || ws.readyState !== 1) {
-        ws.send(JSON.stringify({ type: "busy", retryAfter: 60 }));
+        try {
+          ws.send(JSON.stringify({ type: "busy", retryAfter: 60 }));
+        } catch {
+          // already closed
+        }
         setTimeout(() => ws.close(), 2_000);
         return;
       }
@@ -297,9 +320,18 @@ const server = Bun.serve<SocketData>({
         if (ws.readyState !== 1) return;
         ws.send(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : (event.data as string));
       });
+      upstream.addEventListener("error", () => {
+        try {
+          ws.close(4001, "demo recycled");
+        } catch {
+          // already closed
+        }
+      });
       upstream.addEventListener("close", () => {
         try {
-          ws.close();
+          // A deliberate recycle says so: the page must not reconnect by itself
+          // or the freed slot is taken again a second later.
+          ws.close(4001, "demo recycled");
         } catch {
           // already closed
         }
@@ -337,7 +369,7 @@ for (const line of stale.split("\n")) {
   const port = Number(portText);
   if (!Number.isFinite(pid) || pid <= 0 || !Number.isFinite(port) || port <= 0) continue;
   const health = await healthOf(port);
-  if (!health) continue;
+  if (!health || health.pid !== pid) continue;
   const command = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="]).stdout.toString();
   if (command.includes("src/web/server.ts")) {
     try {
@@ -358,7 +390,7 @@ const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
   server.stop();
-  await Promise.all([...children.values()].map((child) => stop(child)));
+  await Promise.all([...spawned.values()].map((child) => stop(child)));
   process.exit(0);
 };
 process.on("SIGINT", () => void shutdown());

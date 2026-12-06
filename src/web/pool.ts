@@ -19,6 +19,7 @@ export function splitBudget(total: number, demos: number, floor: number): number
 
 /** What the engine reports about itself. */
 export type Health = {
+  pid?: number;
   ready: boolean;
   state: "intro" | "live" | "ended";
   clients: number;
