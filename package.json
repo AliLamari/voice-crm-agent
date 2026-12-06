@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch src/web/server.ts",
-    "start": "bun run src/web/server.ts",
+    "start": "bun run src/web/supervisor.ts",
     "smoke": "bun run src/web/server.ts --smoke",
     "snapshot": "bun run scripts/snapshot.ts",
     "measure": "bun run scripts/measure.ts",
@@ -16,7 +16,8 @@
     "tour": "bun run scripts/tour.ts",
     "fuzz": "bun run scripts/fuzz.ts",
     "voice": "bun run scripts/voice.ts",
-    "crawl:nav": "bun run scripts/crawl-nav.ts"
+    "crawl:nav": "bun run scripts/crawl-nav.ts",
+    "server": "bun run src/web/server.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

@@ -698,11 +698,55 @@ Inherited from PRODUCT.md §9, mapped to code:
 | STT empty/garbage | empty text is not published; the turn is dropped, the user repeats. No re-ask loop: the model never saw it. |
 | Interrupt during save | latch, let save finish, `verify`, report actual state |
 
+## 12b. One demo per visitor
+
+The page is public, so a second visitor must not see, drive or break the first
+one's demo. The engine is the same single-session code as before; the separation
+is one process per visitor:
+
+- **Supervisor** (`src/web/supervisor.ts`, `bun run start`) serves the page,
+  routes `/ws?s=<id>` to that visitor's engine, and proxies the socket. It does
+  not touch the CRM, the model or the video; it copies bytes between two
+  loopback sockets.
+- **Identity.** The page keeps a random id in `localStorage`
+  (`cedric-demo-session`) and puts it on the socket. A reload and a second tab of
+  the same browser therefore resume the same demo, with its history; another
+  browser is another demo. This is what fixed the old "reload shows the previous
+  transcript" bug: the transcript was never wrong, it was somebody else's.
+- **Isolation is total.** Each engine has its own Chromium (persistent profile
+  per port, so the login stays warm), its own conversation, gate, language,
+  events, `created` set, screencast and encoder tab. A crash, a leaked timer or a
+  runaway turn cannot reach another demo.
+- **Limits.** `MAX_SESSIONS` (default 5) bounds simultaneous engines; a visitor
+  beyond it gets `{type:"busy"}` and one retry button instead of a spinner. A
+  demo with no viewer is stopped after `IDLE_MINUTES` (10); an ended one after
+  two minutes even with the tab open, so a finished demo frees its slot. Stopping
+  calls the engine's `POST /__end`, which deletes the records that demo created
+  and returns the CRM to Home before the process is killed.
+- **Wallet.** Each engine gets `1/MAX_SESSIONS` of the daily turns and characters
+  (`VOICE_DAILY_*` passed by the supervisor) and its own usage file, so five
+  processes cannot overwrite one ledger and one visitor cannot spend the day for
+  everybody. The split is a ceiling per demo, not a shared counter.
+- **Cost.** One Chromium per *active* demo — a visitor who never presses Start
+  still gets a warm engine (the socket opens on page load) but nothing is shared.
+  Measured cold start: engine ready in ~0.6 s, app shell in ~2.5 s on this
+  network; a warm profile is the same order. Five engines is the memory ceiling
+  the box is sized for; typical concurrency is below one.
+- **What is still shared.** The CRM itself: one Espo instance, one demo account,
+  so records created by one visitor appear in another's list. `End` deletes only
+  the records that demo created. True data isolation would be a tenant per
+  visitor and is a separate decision, not something this layer can fake.
+- **Internal surface.** Each engine answers `GET /__health` (ready, session
+  state, viewers) and `POST /__end` (guarded by `DEMO_TOKEN`), both bound to
+  loopback.
+
 ## 13. Modules
 
 ```
 src/web/            the foundation: transport, the CRM adapter, our own page
-  server.ts           HTTP + WebSocket + screencast + input queue
+  supervisor.ts       one demo per visitor: spawns an engine per session,
+                      proxies /ws, recycles idle demos, splits the wallet
+  server.ts           one demo engine: HTTP + WebSocket + screencast + input
   crm/browser.ts      Chromium session, profile, login, page-level rules
   crm/snapshot.ts     the draft's fields for the confirmation gate
   screen.ts           one page as data: kind, fields (f1…), actions (a1…), rows,
@@ -779,6 +823,8 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `voice.turnsPerMinute` | 40 | a minute window across all viewers; loose enough for two people talking at once, tight enough to bound a loop |
 | `voice.maxTurns` | 400 | per process, bounded even if the day counter is reset |
 | `voice.dailyTurns` | 600 | persisted in `.data/usage.json`, survives restarts (~$1.4/day worst case) |
+| `MAX_SESSIONS` | 5 | simultaneous demos; each is a process with a browser |
+| `IDLE_MINUTES` | 10 | a demo nobody watches is stopped and its browser freed |
 | `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
 
 Test and ops seams are listed there too, so they are discoverable:
@@ -812,9 +858,10 @@ Model ids for the agent (`STT_MODEL`, `GATE_MODEL`, `AGENT_MODEL`, `TTS_*`) stil
 arrive through env; they get the same treatment when `core/` lands. Secrets stay
 in `.env`, which is ignored.
 
-The HTTP port is **not** configurable: one app, one port, `4173`. A second
-instance exits with an explicit message instead of quietly taking another port —
-that is how a dozen stale servers piled up during the scroll work.
+The public port is fixed at `4173` and belongs to the supervisor. Demo engines
+bind `127.0.0.1` on a port the supervisor assigns (`4301…`), so nothing behind it
+is reachable from the network; a port collision is the supervisor's problem, not
+a silent second public server.
 
 The demo takes 20–40 s to render its dashboard after login (measured on both US
 and EU: ~21 s to the app shell, 30–40 s until the dashlets appear). Anything

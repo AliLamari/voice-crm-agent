@@ -22,6 +22,9 @@ export type UiStrings = {
   reconnecting: string;
   waiting: string;
   disconnected: string;
+  /** Every demo slot is taken; one button offers another try. */
+  busy: string;
+  retry: string;
   /** The line under "Assistant". */
   ready: string;
   finished: string;
@@ -89,6 +92,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "reconnecting",
       waiting: "waiting for browser",
       disconnected: "disconnected — reconnecting",
+      busy: "all demos are busy — try again in a minute",
+      retry: "Try again",
       ready: "ready when you are",
       finished: "demo finished",
       paused: "paused",
@@ -139,6 +144,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "verbinde neu",
       waiting: "warte auf Browser",
       disconnected: "getrennt — verbinde neu",
+      busy: "alle Demos sind belegt — versuch es in einer Minute noch einmal",
+      retry: "Nochmal versuchen",
       ready: "bereit, wenn du es bist",
       finished: "Demo beendet",
       paused: "pausiert",
@@ -189,6 +196,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "reconnexion",
       waiting: "en attente du navigateur",
       disconnected: "déconnecté — reconnexion",
+      busy: "toutes les démos sont occupées — réessayez dans une minute",
+      retry: "Réessayer",
       ready: "prêt quand vous l'êtes",
       finished: "démo terminée",
       paused: "en pause",
@@ -239,6 +248,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "reconectando",
       waiting: "esperando al navegador",
       disconnected: "desconectado — reconectando",
+      busy: "todas las demos están ocupadas — inténtalo en un minuto",
+      retry: "Reintentar",
       ready: "listo cuando quieras",
       finished: "demo terminada",
       paused: "en pausa",
@@ -289,6 +300,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "riconnessione",
       waiting: "attendo il browser",
       disconnected: "disconnesso — riconnessione",
+      busy: "tutte le demo sono occupate — riprova tra un minuto",
+      retry: "Riprova",
       ready: "pronto quando vuoi",
       finished: "demo terminata",
       paused: "in pausa",
@@ -339,6 +352,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "opnieuw verbinden",
       waiting: "wachten op browser",
       disconnected: "verbinding weg — opnieuw verbinden",
+      busy: "alle demo's zijn bezet — probeer het over een minuut opnieuw",
+      retry: "Opnieuw proberen",
       ready: "klaar wanneer jij het bent",
       finished: "demo afgelopen",
       paused: "gepauzeerd",
@@ -389,6 +404,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "ponowne łączenie",
       waiting: "czekam na przeglądarkę",
       disconnected: "rozłączono — ponowne łączenie",
+      busy: "wszystkie dema są zajęte — spróbuj ponownie za minutę",
+      retry: "Spróbuj ponownie",
       ready: "gotowe, gdy chcesz",
       finished: "demo zakończone",
       paused: "wstrzymane",
@@ -439,6 +456,8 @@ export const LANGUAGES: Language[] = [
       reconnecting: "переподключение",
       waiting: "жду браузер",
       disconnected: "нет связи — переподключаюсь",
+      busy: "все демо заняты — попробуйте через минуту",
+      retry: "Попробовать снова",
       ready: "готов, когда вы готовы",
       finished: "демо завершено",
       paused: "пауза",

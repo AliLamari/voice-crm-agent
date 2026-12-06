@@ -716,6 +716,23 @@
       const micButton = document.getElementById("mic");
       const sayInput = document.getElementById("say");
       const log = document.getElementById("log");
+      // One demo per browser: the id lives across reloads and tabs, so a reload
+      // returns to the visitor's own demo instead of someone else's transcript.
+      const SESSION_KEY = "cedric-demo-session";
+      const sessionId = (() => {
+        try {
+          const saved = localStorage.getItem(SESSION_KEY);
+          if (saved) return saved;
+          const created = crypto.randomUUID();
+          localStorage.setItem(SESSION_KEY, created);
+          return created;
+        } catch {
+          // A browser that forbids storage still gets a demo, just not a resumable one.
+          return crypto.randomUUID();
+        }
+      })();
+      // All five demos are taken: no point reconnecting every second.
+      let busy = false;
       const chatNote = document.getElementById("chat-note");
       const noteDot = document.getElementById("note-dot");
       const voiceButton = document.getElementById("voice");
@@ -1212,6 +1229,8 @@
         if (next !== "live") paused = false;
         intro.hidden = next !== "intro";
         donePanel.hidden = !ended;
+        // The pill describes the stream and stays "live" after End: the picture
+        // really is live. The chat note is what says the demo has finished.
         applyControls();
       }
 
@@ -1568,6 +1587,12 @@
       });
 
       startButton.addEventListener("click", () => {
+        if (busy) {
+          busy = false;
+          startButton.textContent = t("start");
+          connect();
+          return;
+        }
         send({ type: "start" });
         applyPhase("live");
         void startMic();
@@ -1788,13 +1813,25 @@
       });
 
       function connect() {
-        socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+        socket = new WebSocket(
+          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?s=${encodeURIComponent(sessionId)}`,
+        );
         socket.binaryType = "blob";
 
         socket.onopen = () => {
           showState(t("waiting"), "wait");
+          // The stored choice goes out before the app answers anything: a
+          // visitor who clicks Start while the demo is still warming up must
+          // not get the previous default's greeting.
+          try {
+            const stored = localStorage.getItem("cedric-language");
+            if (stored) send({ type: "language", code: stored });
+          } catch {
+            // storage blocked: the hello handler still sends the browser's own
+          }
         };
         socket.onclose = () => {
+          if (busy) return;
           showState(t("disconnected"), "down");
           setTimeout(connect, 1000);
         };
@@ -1805,9 +1842,19 @@
           }
           const message = JSON.parse(event.data);
           if (message.type === "video") {
+            // The encoder is up: the pill was saying it was not, and nothing
+            // else would ever take that line down.
+            showState(t("live"), "live");
             startDecoder(message.codec);
           } else if (message.type === "status") {
             showState(message.message, "down");
+          } else if (message.type === "busy") {
+            // The supervisor refuses before any demo exists: the page says so
+            // and offers one button, instead of a connect loop that never ends.
+            busy = true;
+            showState(t("busy"), "warn");
+            startButton.textContent = t("retry");
+            chatNote.textContent = t("busy");
           } else if (message.type === "hello") {
             viewport = message.viewport;
             // Speech needs the key; silence and a dead mic need an explanation.
@@ -1819,6 +1866,13 @@
             fillLanguages(message.languages);
             syncLanguage(message.language);
             if (Array.isArray(message.openers) && message.openers.length) openers = message.openers;
+            busy = false;
+            // The server owns the session; a reload must show its real state
+            // instead of an intro over an old transcript.
+            applyPhase(
+              message.session === "live" ? "live" : message.session === "ended" ? "ended" : "intro",
+              { ended: message.session === "ended" },
+            );
             applyPreferredLanguage(message);
           } else if (message.type === "language") {
             syncLanguage(message.code);

@@ -253,7 +253,12 @@ is our own.
 
 Two layers. The **session** is `intro → live → ended`: `Start` opens a fresh
 conversation, `End` closes it, drops the draft, returns the CRM to Home and
-deletes the records this session created, `Start again` is a new one.
+deletes the records this session created, `Start again` is a new one. The session
+belongs to the visitor, not to the server: the page carries an id, so a reload or
+a second tab resumes the same demo with its chat, while another browser gets its
+own browser, chat and stream. The CRM account is shared, so records one visitor
+creates can appear in another's list; `End` removes only the ones that demo
+created.
 The **turn** inside a live session is
 `IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERIFYING →
 DONE` plus `INTERRUPTED` and `FAILED`, each transition logged with a timestamp.
@@ -265,7 +270,7 @@ The mic is one state for the whole session, not a per-turn toggle: off at
 1. No record is created or changed without an explicit confirmation in the
    current turn; a settings page applies the change the visitor asked for through
    its own Save.
-2. One browser session per app session; one action at a time.
+2. One browser session per visitor's demo; one action at a time.
 3. Every step re-reads the live page before acting. The map never substitutes
    for the page: no blind clicking.
 4. Success means the saved record was re-opened and its fields compared. A
