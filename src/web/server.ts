@@ -225,7 +225,7 @@ async function silentOnce(reason: string): Promise<void> {
 
 async function speak(text: string): Promise<void> {
   // Dev: the line is already in the chat and nobody is listening to it here.
-  if (!config.voice.enabled) return;
+  if (!config.voice.tts) return;
   if (speechMuted) return; // the line is already in the chat; nothing to synth
   const { apiKey, baseUrl, model } = config.voice;
   if (!apiKey) return silentOnce("speech is off: OPENROUTER_API_KEY is not set");
@@ -284,7 +284,7 @@ async function noteInput(ws: Bun.ServerWebSocket<unknown>, reason: string): Prom
 
 async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
   const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
-  if (!config.voice.enabled) return noteInput(ws, "speech is off: VOICE_SPEECH=off");
+  if (!config.voice.stt) return noteInput(ws, "speech recognition is off: VOICE_STT=off");
   if (!apiKey) return noteInput(ws, "agent off: OPENROUTER_API_KEY is not set");
   if (stt.turns <= 0) return noteInput(ws, "speech input budget for this process is used up");
   // Every early return has to answer: the page shows "transcribing…" until a
@@ -504,7 +504,9 @@ async function resetBrowser(): Promise<void> {
 // not pay for a file read. Without it the agent simply cannot navigate.
 const siteMap = loadSiteMap();
 if (siteMap) console.log(`site map: ${Object.keys(siteMap).length} sections`);
-if (!config.voice.enabled) console.log("speech: off (VOICE_SPEECH=off) — no TTS, no STT, nothing billed");
+if (!config.voice.tts || !config.voice.stt) {
+  console.log(`speech: tts ${config.voice.tts ? "on" : "off"}, stt ${config.voice.stt ? "on" : "off"}`);
+}
 
 /** Tools over the live page; every refusal is a result the model can read. */
 /**
@@ -1087,7 +1089,9 @@ try {
             type: "hello",
             viewport: VIEWPORT,
             ready,
-            voice: Boolean(config.voice.apiKey),
+            // The page enables the mic from this: no key or no recognition means
+            // no microphone, rather than a button that answers with refusals.
+            voice: Boolean(config.voice.apiKey) && config.voice.stt,
             busy: turnBusy,
             session: sessionState,
             muted: speechMuted,

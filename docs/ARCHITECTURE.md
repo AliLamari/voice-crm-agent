@@ -757,7 +757,8 @@ Test and ops seams are listed there too, so they are discoverable:
 `VOICE_TTS_MODEL`, `VOICE_DAILY_CHARS`, `VOICE_STT_MODEL`,
 `VOICE_SUGGEST_MODEL`,
 `VOICE_STT_LANGUAGE`, `VOICE_STT_PROMPT`, `VOICE_STT_TURNS`, `VOICE_AGENT_MODEL`,
-`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`, `VOICE_SPEECH`.
+`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`, `VOICE_TTS`,
+`VOICE_STT`.
 
 Each turn logs the model's own `usage.cost` and what is left of the day, e.g.
 `turn 7.8s llm $0.00042 left today 299`. The visitor's own words are never

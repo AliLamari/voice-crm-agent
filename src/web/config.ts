@@ -77,11 +77,13 @@ export const config = {
     /** OpenRouter key; without it the agent stays silent and says why once. */
     apiKey: process.env.OPENROUTER_API_KEY ?? "",
     /**
-     * `VOICE_SPEECH=off` turns speech off both ways while developing: no
-     * synthesis, no recognition, no characters billed. The chat still shows
-     * every line, which is what a developer actually reads.
+     * The two directions are separate on purpose: recognition is cheap and is
+     * what makes the demo work, synthesis is the expensive half and is already
+     * proven. `VOICE_TTS=off` during development keeps every line in the chat
+     * and bills nothing; `VOICE_STT=off` is for a text-only run.
      */
-    enabled: text("VOICE_SPEECH", "on").trim().toLowerCase() !== "off",
+    tts: text("VOICE_TTS", "on").trim().toLowerCase() !== "off",
+    stt: text("VOICE_STT", "on").trim().toLowerCase() !== "off",
     baseUrl: text("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
     /** Eleven Flash: the low-latency conversational model, $40 per 1M characters. */
     model: text("VOICE_TTS_MODEL", "elevenlabs/eleven-flash-v2.5"),
