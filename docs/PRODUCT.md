@@ -167,6 +167,13 @@ Two regions:
   it does not ask the visitor to confirm their own instruction. A save with
   nothing changed is answered honestly instead of as a failure. Asked to try
   several values, it repeats change → apply → read for each in one turn.
+- **It reads the page the way a person does.** What can be clicked, typed or
+  opened is read as structure; what a screen only says in words — a dashboard's
+  stream, a calendar's entries, an empty board — is read as a short excerpt,
+  never as the whole page, and an excerpt that was cut says so. The menu's
+  headings (`Activities`, `Support`, `Sales & Purchases`) belong to what the app
+  knows: asked "what is in Activities", it answers with the five sections under
+  it, from the map, not from a guess.
 - **The language is chosen, not guessed.** A picker on the intro card and in
   the header offers English, German, French, Spanish, Italian, Dutch, Polish and
   Russian. The demo starts in the browser's own language when it is one of them,

@@ -227,6 +227,14 @@ entry, and records one JSON object per section in `site/espocrm.json`. Built:
 pages, and Scheduled Jobs — in about six minutes. It runs on its own profile and cancels every form
 it opens, so it never writes a record.
 
+The menu's headings are knowledge too. `Activities`, `Support`, `Sales &
+Purchases` are containers with no route of their own, so they can never be
+sections; the same read records them as `groups` (heading → the sections under
+it, plus `parent` for the two nested cases). `bun run crawl:nav` refreshes that
+block alone — login, one read of the menu, no page opened and no model call —
+which is why `lookupSection("Activities")` answers with its five sections
+instead of refusing with a list of a hundred labels.
+
 ```
 {
   "app": "EspoCRM 10.1.5",
@@ -460,6 +468,17 @@ A list is read as it is loaded: the CRM shows its first page (eight rows in the
 demo), `total` carries the real count, and the foot's `Show more` is exposed as
 a `list` action, so the model can click it and read again instead of declaring
 the rest invisible. The snapshot holds up to 30 rows.
+
+What is read follows the role of the region, not the size of the page.
+Structure first: fields, rows, actions and the app's messages. Text is added
+only where structure says nothing — a dashboard, a calendar, a stream, a board —
+as `digest`: up to eight lines of the visible content, with the menu, the
+footer, controls, hidden tabs, column headers and anything already reported as a
+row or a field removed, and a closing `…` when the cap cut the rest. Measured:
+Home went from 183 characters of nothing to 433 of real stream entries, while
+Contacts stayed at 4.2k of structured data with no digest at all. A board has no
+pagination, so its own `.total-count` is the total — without it the model counted
+the eight cards on screen and answered "eight" for forty-two.
 
 The screen tools are generic: `readPage` returns the `screen.ts` model with
 handles, `type`/`click`/`submit` act by handle and re-check it first, and
