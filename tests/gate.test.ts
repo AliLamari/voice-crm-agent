@@ -21,6 +21,27 @@ describe("isYes", () => {
     ["yes and use a different email", true],
     ["mhm", false],
     ["", false],
+    // The demo is offered in eight languages; a yes is a yes in each of them.
+    ["да", true],
+    ["Да, сохрани", true],
+    ["Хорошо, давай, сохрани.", true],
+    ["Сохрани", true],
+    ["ja", true],
+    ["Ja, speichern", true],
+    ["oui", true],
+    ["Oui, enregistre", true],
+    ["sí", true],
+    ["sì", true],
+    ["tak", true],
+    ["Oke, opslaan", true],
+    ["нет", false],
+    ["Не сохраняй", false],
+    ["nein", false],
+    ["non", false],
+    ["niet", false],
+    ["nie", false],
+    ["Да, но измени email", false],
+    ["да, нет", false],
   ];
 
   for (const [text, expected] of cases) {
@@ -38,6 +59,12 @@ describe("isNo", () => {
     ["don't save it", true],
     ["yes", false],
     ["create a contact for John", false],
+    ["нет", true],
+    ["Не сохраняй", true],
+    ["nein", true],
+    ["non", true],
+    ["niet", true],
+    ["да", false],
   ];
 
   for (const [text, expected] of cases) {

@@ -5,20 +5,78 @@
  * authorise a value the user has not seen.
  */
 
-/** Words that read as approval on their own. */
-const YES = /^(?:yes|yeah|yep|yup|ok|okay|sure|go ahead|do it|save(?: it)?|confirm|please do)\b/i;
+/**
+ * Approval in the eight languages the demo offers. Matching is by whole words
+ * of the normalized text, because a word boundary in JavaScript is ASCII-only:
+ * "\bда" never matches, and a Russian "да" was silently not a yes.
+ */
+const YES_FIRST = new Set([
+  // en
+  "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "go", "do", "save", "confirm", "please",
+  // de
+  "ja", "gerne", "speichern", "speichere", "gut",
+  // fr
+  "oui", "accord", "enregistre", "enregistrez", "valide",
+  // es
+  "si", "vale", "guarda", "guardar", "confirmo",
+  // it
+  "si", "va", "bene", "salva", "salvare", "confermo",
+  // nl
+  "ja", "oke", "opslaan", "akkoord",
+  // pl
+  "tak", "dobrze", "zapisz", "zapisz",
+  // ru
+  "да", "давай", "хорошо", "ок", "окей", "ладно", "сохрани", "сохраните", "сохраняй", "подтверждаю",
+]);
 
-/** Anything that turns an approval into a correction or a refusal. */
-const NOT_APPROVAL = /\b(?:no|not|don'?t|wait|stop|cancel|but|change|instead|hold on|actually)\b/i;
+/** "go ahead", "do it", "save it": the first words still read as approval. */
+const YES_PHRASE = /^(?:go ahead|do it|save it|please do)\b/;
+
+/** Anything anywhere that turns an approval into a correction or a refusal. */
+const BLOCKING = new Set([
+  "no", "not", "dont", "wait", "stop", "cancel", "but", "change", "instead", "hold", "actually",
+  "nein", "nicht", "aber", "warten", "andern", "stopp",
+  "non", "pas", "mais", "attendez", "annule", "arrete",
+  "pero", "cambia", "espera", "cancela", "para",
+  "ma", "cambia", "aspetta", "annulla", "fermo",
+  "niet", "maar", "wacht", "wijzig", "stop",
+  "nie", "ale", "zmien", "poczekaj", "anuluj",
+  "не", "нет", "но", "измени", "поменяй", "подожди", "отмен", "стоп",
+]);
+
+const words = (text: string): string[] =>
+  text
+    .toLowerCase()
+    // "don't" must stay one word, or the apostrophe turns a refusal into "don"
+    // and "t" and the refusal is missed.
+    .replace(/['\u2019\u2018]/g, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
 
 /** True only for an unambiguous approval. Tested as a table in tests/gate.test.ts. */
 export const isYes = (text: string): boolean => {
-  const clean = text.trim();
-  return YES.test(clean) && !NOT_APPROVAL.test(clean);
+  const tokens = words(text);
+  if (!tokens.length) return false;
+  const first = tokens[0]!;
+  const approves = YES_FIRST.has(first) || YES_PHRASE.test(tokens.join(" "));
+  if (!approves) return false;
+  return !tokens.some((token) => BLOCKING.has(token) || token.startsWith("отмен"));
 };
 
 /** A refusal or an interruption; used to withdraw an earlier, unused approval. */
-export const isNo = (text: string): boolean => /\b(?:no|cancel|stop|wait|don'?t|not yet|hold on)\b/i.test(text);
+export const isNo = (text: string): boolean => {
+  const tokens = words(text);
+  return tokens.some(
+    (token) =>
+      ["no", "cancel", "stop", "wait", "dont", "hold", "nein", "stopp", "pas", "non", "annule", "para",
+       "cancela", "niet", "nie", "anuluj", "нет", "не", "подожди", "стоп"].includes(token) ||
+      token.startsWith("отмен"),
+  );
+};
 
 export type GateState = {
   open: boolean;
