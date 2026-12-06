@@ -47,6 +47,8 @@ export type UiStrings = {
   endTitle: string;
   ask: string;
   askPaused: string;
+  /** One line in the chat when the conversation is paused, with a Resume chip. */
+  pausedHint: string;
   micListening: string;
   micPaused: string;
   micNone: string;
@@ -120,6 +122,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "End the demo",
       ask: "Ask, or say what to do…",
       askPaused: "paused — press play to resume",
+      pausedHint: "paused — press Resume to continue",
       micListening: "Listening — Pause stops it",
       micPaused: "Paused — press Resume to listen",
       micNone: "no microphone — type instead",
@@ -177,6 +180,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Demo beenden",
       ask: "Fragen oder sagen, was zu tun ist…",
       askPaused: "pausiert — zum Fortsetzen abspielen",
+      pausedHint: "pausiert — zum Fortsetzen Resume drücken",
       micListening: "Hört zu — Pause stoppt es",
       micPaused: "Pausiert — Weiter drücken zum Zuhören",
       micNone: "kein Mikrofon — tippe stattdessen",
@@ -234,6 +238,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Terminer la démo",
       ask: "Posez une question ou dites quoi faire…",
       askPaused: "en pause — appuyez sur lecture pour reprendre",
+      pausedHint: "en pause — appuyez sur Resume pour continuer",
       micListening: "À l'écoute — Pause l'arrête",
       micPaused: "En pause — Reprendre pour écouter",
       micNone: "pas de micro — tapez à la place",
@@ -291,6 +296,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Terminar la demo",
       ask: "Pregunta o di qué hacer…",
       askPaused: "en pausa — pulsa reproducir para continuar",
+      pausedHint: "en pausa — pulsa Resume para continuar",
       micListening: "Escuchando — Pausa lo detiene",
       micPaused: "En pausa — pulsa Reanudar para escuchar",
       micNone: "sin micrófono — escribe en su lugar",
@@ -348,6 +354,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Termina la demo",
       ask: "Chiedi o di' cosa fare…",
       askPaused: "in pausa — premi play per riprendere",
+      pausedHint: "in pausa — premi Resume per continuare",
       micListening: "In ascolto — Pausa lo ferma",
       micPaused: "In pausa — premi Riprendi per ascoltare",
       micNone: "nessun microfono — scrivi invece",
@@ -405,6 +412,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Demo stoppen",
       ask: "Vraag iets of zeg wat te doen…",
       askPaused: "gepauzeerd — druk op afspelen om door te gaan",
+      pausedHint: "gepauzeerd — druk op Resume om door te gaan",
       micListening: "Luistert — Pauze stopt het",
       micPaused: "Gepauzeerd — druk op Hervatten om te luisteren",
       micNone: "geen microfoon — typ in plaats daarvan",
@@ -462,6 +470,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Zakończ demo",
       ask: "Zapytaj albo powiedz, co zrobić…",
       askPaused: "wstrzymane — naciśnij odtwarzanie, aby wznowić",
+      pausedHint: "wstrzymane — naciśnij Resume, aby kontynuować",
       micListening: "Słucha — Pauza to zatrzyma",
       micPaused: "Wstrzymane — naciśnij Wznów, aby słuchać",
       micNone: "brak mikrofonu — pisz zamiast tego",
@@ -519,6 +528,7 @@ export const LANGUAGES: Language[] = [
       endTitle: "Завершить демо",
       ask: "Спросите или скажите, что сделать…",
       askPaused: "пауза — нажмите воспроизведение, чтобы продолжить",
+      pausedHint: "пауза — нажмите Resume, чтобы продолжить",
       micListening: "Слушаю — пауза остановит",
       micPaused: "Пауза — нажмите «Продолжить», чтобы слушать",
       micNone: "нет микрофона — печатайте",

@@ -406,6 +406,10 @@
       .step::before { content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--rule); }
       .step.error { color: var(--warn); }
       .step.error::before { background: var(--warn); }
+      /* Paused: one quiet line that says how to go on, with the way to go on. */
+      .step.paused { align-items: center; flex-wrap: wrap; }
+      .step.paused::before { background: var(--warn); }
+      .step.paused .chip { font-family: var(--sans); font-size: 11px; padding: 3px 9px; }
 
       .typing { align-self: flex-start; display: flex; gap: 4px; padding: 13px 14px; background: var(--bubble); border-radius: var(--r-md); border-bottom-left-radius: 6px; }
       .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s infinite; }
@@ -1281,7 +1285,11 @@
         phase = next;
         // A chosen line does not survive the session it was chosen for.
         if (next !== "live") pendingText = null;
-        if (next !== "live") paused = false;
+        if (next !== "live") {
+          paused = false;
+          // The feed is about to be emptied; the pause line goes with it.
+          notePause(false);
+        }
         // One card for every boundary: before the first Start, after End, after
         // a reload, and after the demo was recycled. The wording depends on
         // whether this browser has already had a demo, not on which boundary.
@@ -1393,7 +1401,35 @@
         } else if (phase === "live" && !agentOff && micAllowed) {
           void startMic();
         }
+        notePause(paused);
         applyControls();
+      }
+
+      // Paused is a state with no visible way out if the controls are not read:
+      // one line in the chat carries the way back, and it goes when it is used.
+      let pauseNote = null;
+      function notePause(on) {
+        if (!on) {
+          if (pauseNote) pauseNote.remove();
+          pauseNote = null;
+          return;
+        }
+        if (pauseNote) return;
+        pauseNote = document.createElement("div");
+        pauseNote.className = "step paused";
+        const label = document.createElement("span");
+        label.textContent = t("pausedHint");
+        const resume = document.createElement("button");
+        resume.type = "button";
+        resume.className = "chip";
+        resume.textContent = t("resume").split(" —")[0];
+        resume.addEventListener("click", () => {
+          setPaused(false);
+          pauseButton.focus({ preventScroll: true });
+        });
+        pauseNote.append(label, resume);
+        log.append(pauseNote);
+        log.scrollTop = log.scrollHeight;
       }
 
       async function startMic() {
