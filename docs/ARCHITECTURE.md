@@ -529,7 +529,11 @@ Three layers, so the EspoCRM specifics stay readable and the engine stays genera
   hub's links (`.admin-content-section a[href^="#"]`) are actions like any other,
   with `role: "tab"` for the former; without them Preferences and Administration
   were pages the agent could see but not enter. The site hints — `data-name`,
-  `.field`, `data-action`, selectize — live in that one `evaluate`.
+  `.field`, `data-action`, selectize — live in that one `evaluate`. A row is
+  only a row when it carries a visible link to a record: the job queue and the
+  extensions list have none (their only `/view/` anchor is the zero-size "View"
+  entry in the row's dropdown), and in a kanban board the card's dropdown link
+  comes first in the DOM, so the name field's anchor is taken instead.
 - `act.ts` — `type`, `click`, `submit`: re-read the page, prove the handle still
   names the same labelled thing, then act. A select is opened, filtered and an
   option taken; a lookup opens the app's own picker, searches it and takes a row,
