@@ -343,6 +343,9 @@ setInterval(() => {
   }
 }, 15_000);
 
+/** A reload drops its socket before the new one arrives; a duplicate tab does not. */
+const RELOAD_GRACE_MS = 300;
+
 type SocketData = {
   id: string;
   /** A page load, not a reconnect: the engine starts a new visit. */
@@ -407,6 +410,25 @@ const server = Bun.serve<SocketData>({
           // already closed
         }
         setTimeout(() => ws.close(), 2_000);
+        return;
+      }
+      // One engine, one viewer. A second tab with the copied session id would
+      // share this browser: doubled voice, two chats in one, one lease. A
+      // reload is the same shape on the wire, so give its old socket a moment
+      // to close before deciding the id is taken.
+      if (child.viewers > 0) {
+        const deadline = Date.now() + RELOAD_GRACE_MS;
+        while (child.viewers > 0 && Date.now() < deadline) await Bun.sleep(25);
+      }
+      if (child.viewers > 0) {
+        // This tab is a new visit, not a reload: send it off with an id of its
+        // own instead of evicting the visitor who is already here.
+        try {
+          ws.send(JSON.stringify({ type: "reassign", id: crypto.randomUUID() }));
+        } catch {
+          // already closed; the close code below says the same
+        }
+        setTimeout(() => ws.close(4002, "session id in use"), 50);
         return;
       }
       data.child = child;

@@ -719,7 +719,7 @@
       // One demo per tab: the id lives in sessionStorage, so a reload keeps the
       // same warm engine while a second tab gets a demo of its own.
       const SESSION_KEY = "cedric-demo-session";
-      const sessionId = (() => {
+      let sessionId = (() => {
         try {
           const saved = sessionStorage.getItem(SESSION_KEY);
           // A corrupted id would be refused by the server and the page would
@@ -1891,6 +1891,21 @@
           : null,
       });
 
+      /**
+       * A tab that was pushed off a shared session id takes a new one and starts
+       * as a new visit: the demo already running in the other tab is untouched.
+       */
+      function adoptSession(id) {
+        const next = /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : crypto.randomUUID();
+        sessionId = next;
+        firstConnect = true;
+        try {
+          sessionStorage.setItem(SESSION_KEY, next);
+        } catch {
+          // storage blocked: the id still lives in this page
+        }
+      }
+
       function connect() {
         // A retry after "busy" must not leave the previous socket's close
         // handler scheduling a second connection: two sockets, two viewers.
@@ -1941,6 +1956,13 @@
         ws.onclose = (event) => {
           // Only the live socket decides what happens next.
           if (ws !== socket) return;
+          if (event.code === 4002) {
+            // This id is already watched by another live tab; the reassign line
+            // may not have made it, so take a new id and connect from scratch.
+            adoptSession(crypto.randomUUID());
+            connect();
+            return;
+          }
           if (event.code === 4001) {
             // The supervisor recycled this demo: reconnecting on its own would
             // take the slot straight back and keep a browser alive for nobody.
@@ -1968,6 +1990,9 @@
             startDecoder(message.codec);
           } else if (message.type === "status") {
             showState(message.message, "down");
+          } else if (message.type === "reassign") {
+            adoptSession(message.id);
+            connect();
           } else if (message.type === "busy") {
             // Every slot is genuinely in use. Say so on the card, slowly retry,
             // and never dress it up as a disconnected socket.
