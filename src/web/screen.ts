@@ -165,6 +165,39 @@ export async function readScreen(page: Page): Promise<Screen> {
         }
       }
 
+      // A board (Opportunities, Cases in kanban) has cards, not rows, but the
+      // name link on a card is exactly what a person clicks: same handles, same
+      // label. Without this the reader called a 42-card board "other" with no
+      // row at all, and the agent told the visitor there was nothing to click.
+      if (!rows.length) {
+        for (const card of [...document.querySelectorAll(".list-container .item[data-id]")].slice(0, maxRows)) {
+          // The card's own "View" menu entry is a /view/ link too, and it comes
+          // first in the DOM: the name field is the one a person clicks.
+          const link = (card.querySelector('div.field[data-name="name"] a[href*="/view/"]') ??
+            [...card.querySelectorAll('a[href*="/view/"]')].find(
+              (anchor) => !anchor.closest(".list-row-dropdown-menu"),
+            ) ??
+            null) as HTMLAnchorElement | null;
+          if (!link) continue;
+          const cells: Record<string, string> = {};
+          for (const field of card.querySelectorAll("div.field[data-name]")) {
+            const name = field.getAttribute("data-name") ?? "";
+            const value = text(field);
+            if (!name || !value) continue;
+            if (Object.keys(cells).length >= maxCells) break;
+            cells[name] = value.slice(0, 60);
+          }
+          const id = `r${rows.length + 1}`;
+          link.setAttribute("data-agent-handle", id);
+          rows.push({
+            id,
+            key: card.getAttribute("data-id") || link.getAttribute("href")?.split("/view/")[1] || "",
+            label: text(link).slice(0, 80),
+            cells,
+          });
+        }
+      }
+
       // "1–8 / 12" holds the real total; an empty result has no pagination and
       // says "No Data", which is a total of zero, not an unknown.
       const pagination = text(document.querySelector(".pagination"));
@@ -452,7 +485,11 @@ export async function readScreen(page: Page): Promise<Screen> {
       // Only the record's own cells count: a view still has the Stream comment
       // box (an editable textarea with no cell), and that is not a form.
       const kind: ScreenKind =
-        layoutKind === "record" && fields.some((field) => field.editable && field.cell) ? "form" : layoutKind;
+        layoutKind === "record" && fields.some((field) => field.editable && field.cell)
+          ? "form"
+          : layoutKind === "other" && rows.length
+            ? "list"
+            : layoutKind;
 
       // A dashboard or a calendar has no columns and no fields, so the text is
       // the page. Only there: a list or a form already reports its content as
@@ -460,7 +497,7 @@ export async function readScreen(page: Page): Promise<Screen> {
       const digestText = (): string[] => {
         // A form or a record reports its content as fields; a dialog is read as
         // a dialog. Everywhere else the words may be the only content there is.
-        if (!(layoutKind === "dashboard" || layoutKind === "other")) return [];
+        if (!(kind === "dashboard" || kind === "other")) return [];
         // A page with a screenful of controls (the Administration hub has 69)
         // already says what it holds; its text is those same words again.
         if (actions.length >= 8) return [];
@@ -523,7 +560,7 @@ export async function readScreen(page: Page): Promise<Screen> {
         // Search must be the list's own filter: the navbar's global search is
         // always there and would silently search the whole app instead.
         search:
-          columns.length > 0 &&
+          (columns.length > 0 || rows.length > 0) &&
           Boolean(document.querySelector(".search-container input, .search-container [data-action='search']")),
       };
     },

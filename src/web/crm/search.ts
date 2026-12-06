@@ -33,10 +33,12 @@ export async function searchList(
 
     /** One request through the app's own filter, waiting for the rows to change. */
     const run = async (term: string) => {
+      // Rows or board cards: a kanban filter changes the cards, not `.list-row`.
       const signature = () =>
         page.evaluate(() => {
           const first = document.querySelector(".list-row");
-          return `${document.querySelectorAll(".list-row").length}|${first?.textContent ?? ""}`;
+          const card = document.querySelector(".list-container .item[data-id]");
+          return `${document.querySelectorAll(".list-row").length}|${document.querySelectorAll(".list-container .item[data-id]").length}|${(first ?? card)?.textContent ?? ""}`;
         });
       const before = await signature();
 
@@ -49,7 +51,8 @@ export async function searchList(
       await page.waitForFunction(
         (previous) => {
           const first = document.querySelector(".list-row");
-          return `${document.querySelectorAll(".list-row").length}|${first?.textContent ?? ""}` !== previous;
+          const card = document.querySelector(".list-container .item[data-id]");
+          return `${document.querySelectorAll(".list-row").length}|${document.querySelectorAll(".list-container .item[data-id]").length}|${(first ?? card)?.textContent ?? ""}` !== previous;
         },
         before,
         { timeout: 8_000 },
