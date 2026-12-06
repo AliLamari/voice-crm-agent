@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
 
+import { digestLines } from "./digest";
+
 /**
  * The page as data: what kind of screen it is, what can be typed where, which
  * buttons exist and which rows it shows. Handles (`f1`, `a1`, `r1`) are numbered
@@ -75,6 +77,11 @@ export type Screen = {
   actions: ScreenAction[];
   /** The CRM's own validation errors, in words. */
   messages: string[];
+  /**
+   * The page's own words, for screens where structure says nothing: a dashboard,
+   * a calendar, a stream. Absent when rows or fields already carry the content.
+   */
+  digest?: string[];
   search: boolean;
 };
 
@@ -163,7 +170,10 @@ export async function readScreen(page: Page): Promise<Screen> {
       const pagination = text(document.querySelector(".pagination"));
       const shown = Number(pagination.match(/\/\s*(\d+)/)?.[1] ?? NaN);
       const empty = Boolean(document.querySelector(".no-data"));
-      const total = Number.isFinite(shown) ? shown : empty ? 0 : NaN;
+      // A board (Opportunities) has no pagination, only its own count. Without
+      // it the model answered "eight" — the rows it could see — for forty-two.
+      const board = Number(text(document.querySelector(".total-count")));
+      const total = Number.isFinite(shown) ? shown : Number.isFinite(board) && board > 0 ? board : empty ? 0 : NaN;
 
       const labelOf = (cell: Element, fallback: string): string => {
         const named = cell.querySelector("label");
@@ -444,6 +454,62 @@ export async function readScreen(page: Page): Promise<Screen> {
       const kind: ScreenKind =
         layoutKind === "record" && fields.some((field) => field.editable && field.cell) ? "form" : layoutKind;
 
+      // A dashboard or a calendar has no columns and no fields, so the text is
+      // the page. Only there: a list or a form already reports its content as
+      // data, and repeating it as prose is noise the model pays for twice.
+      const digestText = (): string[] => {
+        // A form or a record reports its content as fields; a dialog is read as
+        // a dialog. Everywhere else the words may be the only content there is.
+        if (!(layoutKind === "dashboard" || layoutKind === "other")) return [];
+        // A page with a screenful of controls (the Administration hub has 69)
+        // already says what it holds; its text is those same words again.
+        if (actions.length >= 8) return [];
+        const root = document.querySelector("#content") ?? document.querySelector(".content");
+        if (!root) return [];
+        // Rows, fields and controls are read elsewhere. Controls matter most:
+        // a toolbar's labels glued together ("Edit Dashboard Add Dashlet") is
+        // what a naive read of the page produced, and it says nothing.
+        const skip =
+          ".record, .modal, .page-header, nav, footer, script, style, noscript, [hidden], [aria-hidden='true'], button, [data-action], select, textarea, input, .btn, .search-container, .filter-container, th";
+        const blockish = new Map<Element, boolean>();
+        const isBlock = (element: Element) => {
+          const cached = blockish.get(element);
+          if (cached !== undefined) return cached;
+          const display = getComputedStyle(element).display;
+          const answer =
+            display === "block" ||
+            display === "flex" ||
+            display === "grid" ||
+            display === "table" ||
+            display === "table-row" ||
+            display === "table-cell" ||
+            display.startsWith("list-item");
+          blockish.set(element, answer);
+          return answer;
+        };
+        // Text is grouped by its nearest block, so one row of a stream stays one
+        // line while two dashlets stay two.
+        const blocks = new Map<Element, string[]>();
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          const words = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (!parent || !words || parent.closest(skip)) continue;
+          // A parsed list is read as rows; an unparsed one (a stream, a board)
+          // is only text, so leaving it in the digest is the only way to see it.
+          if (rows.length && parent.closest(".list")) continue;
+          if (!parent.getClientRects().length) continue;
+          let block: Element | null = parent;
+          while (block && block !== root && !isBlock(block)) block = block.parentElement;
+          const key = block ?? root;
+          const lines = blocks.get(key) ?? [];
+          lines.push(words);
+          blocks.set(key, lines);
+        }
+        return [...blocks.values()].map((lines) => lines.join(" ").trim()).filter(Boolean);
+      };
+      const digest = digestText();
+
       return {
         route,
         kind,
@@ -453,6 +519,7 @@ export async function readScreen(page: Page): Promise<Screen> {
         fields,
         actions,
         messages,
+        ...(digest.length ? { digest } : {}),
         // Search must be the list's own filter: the navbar's global search is
         // always there and would silently search the whole app instead.
         search:
@@ -462,6 +529,14 @@ export async function readScreen(page: Page): Promise<Screen> {
     },
     { maxRows: MAX_ROWS, maxCells: MAX_CELLS },
   )) as Screen;
+
+  // The page hands over whole blocks; the cap and the noise rules are pure and
+  // tested without a browser.
+  if (screen.digest) {
+    const digest = digestLines(screen.digest);
+    if (digest.length) screen.digest = digest;
+    else delete screen.digest;
+  }
 
   const handles = new Map<string, HandleIdentity>();
   for (const field of screen.fields) {
