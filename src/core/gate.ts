@@ -27,6 +27,8 @@ const YES_FIRST = new Set([
   "tak", "dobrze", "zapisz", "zapisz",
   // ru
   "да", "давай", "хорошо", "ок", "окей", "ладно", "сохрани", "сохраните", "сохраняй", "подтверждаю",
+  // The recognizer sometimes answers a short Russian "да" in Latin letters.
+  "da",
 ]);
 
 /** "go ahead", "do it", "save it": the first words still read as approval. */

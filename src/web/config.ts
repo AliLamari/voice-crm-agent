@@ -96,8 +96,12 @@ export const config = {
     /** STT: same key; a transcribed utterance is one request. */
     sttModel: text("VOICE_STT_MODEL", "openai/gpt-4o-mini-transcribe"),
     sttLanguage: text("VOICE_STT_LANGUAGE", "en"),
-    /** Names the recognizer would otherwise guess at. */
-    sttPrompt: text("VOICE_STT_PROMPT", "Contact names in this demo: John Miller, Müller. EspoCRM."),
+    /**
+     * A hint for the recognizer. Empty by default: on silence the model answers
+     * with the prompt itself, which is how a quiet room became a sentence. The
+     * names transcribe correctly without it (measured: "Джон Миллер" survives).
+     */
+    sttPrompt: text("VOICE_STT_PROMPT", ""),
     /** Utterances per process; each is ~$0.0005 at this model's price. */
     sttTurns: count("VOICE_STT_TURNS", 300, 1),
     /** The model that chooses tools. Haiku was the one that followed the flow at ~1 s per call; gpt-5-nano needed reasoning, and with reasoning off it misread names. */

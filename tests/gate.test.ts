@@ -40,6 +40,7 @@ describe("isYes", () => {
     ["non", false],
     ["niet", false],
     ["nie", false],
+    ["Da.", true],
     ["Да, но измени email", false],
     ["да, нет", false],
   ];

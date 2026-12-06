@@ -1352,21 +1352,28 @@
             pauseStream: async () => {},
             resumeStream: async () => micStream,
             startOnLoad: false,
-            // The library's own defaults (0.3 / 0.25, 1400 ms redemption,
-            // 400 ms of speech to count). They are tuned for real voices; a
-            // stricter 0.6/0.45 bar made a normal microphone look silent.
-            positiveSpeechThreshold: 0.3,
-            negativeSpeechThreshold: 0.25,
-            redemptionFrames: 44,
-            minSpeechFrames: 13,
-            preSpeechPadFrames: 25,
+            // Silero's own "lazy 0.5" with the 0.15 gap vad-web documents:
+            // 0.3 was permissive enough for a clap to look like speech.
+            positiveSpeechThreshold: 0.5,
+            negativeSpeechThreshold: 0.35,
+            // 700 ms of silence ends the sentence: vad-web's 1400 is meant for
+            // chopping long recordings, and it doubled the wait before the line
+            // even reached transcription.
+            redemptionFrames: 22,
+            // 250 ms, Silero's own minimum: 400 threw away "да" and "нет", so a
+            // short answer was a misfire and nothing ever came back.
+            minSpeechFrames: 8,
+            preSpeechPadFrames: 9,
+            // The recorder opens on the very first speech frame, not when the
+            // model has confirmed 250 ms of it: starting late left a short "да"
+            // as 130 ms of tail, which transcribes to nothing.
+            onSpeechStart: () => {
+              if (!recorder && micStream) startRecording();
+            },
             onSpeechRealStart: () => {
               heardSpeech = true;
               vadSpeech = true;
               if (speaking) stopSpeech();
-              // The window follows the model, not the volume: a quiet voice the
-              // energy threshold never reached still gets recorded.
-              if (!recorder && micStream) startRecording();
               applyHearing();
             },
             onSpeechEnd: () => {
@@ -1480,7 +1487,10 @@
             }
             console.log(`vad: dropped ${blob.size}B of noise`);
             micLabel("micListening", true);
-          } else if (voiceTicks >= 4 && blob.size >= VAD.minBytes) {
+          } else if ((vadReady ? hadSpeech : voiceTicks >= 4) && blob.size >= VAD.minBytes) {
+            // With the model on, its own minSpeechFrames already proved this is
+            // speech: counting energy ticks as well threw away a short "да" on a
+            // quiet microphone — heard, recorded, and never sent.
             // Speech restores trust: the fallback is for a machine where the
             // model stays deaf, not a permanent downgrade.
             if (hadSpeech) {

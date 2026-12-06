@@ -71,7 +71,10 @@ export async function transcribe(audio: Uint8Array, mime: string, options: SttOp
       model: options.model,
       input_audio: { data: Buffer.from(audio).toString("base64"), format },
       ...(options.language ? { language: options.language } : {}),
-      prompt: options.prompt,
+      // A prompt is a hint, and the recognizer answers silence with it word for
+      // word — that is how the demo once turned a quiet room into a sentence
+      // about John Miller. Empty means no hint at all.
+      ...(options.prompt.trim() ? { prompt: options.prompt } : {}),
     }),
     signal: AbortSignal.timeout(30_000),
   });

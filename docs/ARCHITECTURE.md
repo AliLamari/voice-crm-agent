@@ -341,11 +341,13 @@ invariants local.
 
 ### ASR accuracy lever
 
-Verbatim names and emails are the main failure source. The STT request carries
-`keyterms` / `prompt` with domain vocabulary (`EspoCRM`, field names, the
-contact name already in the draft, the exact email as typed). Every readback
-repeats the value, and values are never auto-corrected; a mis-heard name is a
-question, not a guess.
+Verbatim names and emails are the main failure source. A domain `prompt` was
+tried and removed: on silence the recognizer answers with the prompt itself,
+translated — that is how a quiet room once became "Контактные имена в этом
+демо…". Measured without it, "Джон Миллер" still transcribes correctly, so the
+hint is off by default (`VOICE_STT_PROMPT`). The levers that remain are the
+language hint on every request, the capture quality, and the readback: values
+are never auto-corrected, and a mis-heard name is a question, not a guess.
 
 ## 6. State machine
 
@@ -370,9 +372,13 @@ for an interrupt/pause UI that can act on it.
 
 **Speech, not volume.** The browser runs Silero VAD v6 (`@ricky0123/vad-web` over
 `onnxruntime-web`, both served from `node_modules` at `/vendor/vad/`) inside an
-audio worklet: 32 ms frames, the library's own thresholds (0.3 to start, 0.25 to
-hold, 1400 ms redemption, 400 ms of speech to count) — a stricter bar made a
-normal microphone look silent. It drives the `hearing you…` line, the barge-in
+audio worklet: 32 ms frames, Silero's own "lazy 0.5" (0.5 to start, 0.35 to
+hold), 700 ms of silence to end a sentence and 250 ms of speech to count one.
+The library's defaults (0.3/0.25, 1400 ms, 400 ms) are tuned for chopping long
+recordings: 1400 delayed every line by over a second, and 400 threw away "да".
+The capture opens on the first speech frame rather than when the model has
+confirmed 250 ms — waiting left a short word as 130 ms of tail, which
+transcribes to nothing. It drives the `hearing you…` line, the barge-in
 that cuts the agent off, and one decision energy cannot make — the capture window
 is dropped instead of transcribed when the model heard no speech in it. An energy
 threshold stays underneath for the first second, for barge-in, and forever if the
