@@ -3,7 +3,7 @@ import { config } from "./config";
 import { ensureLoggedIn, ensureSession, openSession, VIEWPORT } from "./crm/browser";
 import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
-import { looksLikeSpeech, transcribe } from "../voice/stt";
+import { audioFormat, looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
 import { DraftGate, isNo, isYes } from "../core/gate";
 import { DriverLease } from "../core/lease";
@@ -433,9 +433,19 @@ async function transcribeUtterance(ws: Bun.ServerWebSocket<unknown>, message: Ut
      * told the window closed.
      */
     const unheard = async (reason: string): Promise<void> => {
+      // A WebM clip must start with the EBML magic; anything else is a blob cut
+      // without its header, which no decoder reads.
+      const magic = audio.subarray(0, 4).toString("hex");
       console.log(
-        `stt ${ms}ms ${languageCode} ignored ${saidMs}ms ${audio.byteLength}B ${first.text.length}c ${reason}`,
+        `stt ${ms}ms ${languageCode} ignored ${saidMs}ms ${audio.byteLength}B ${first.text.length}c ${reason} magic=${magic}`,
       );
+      // A rejected clip that was not obviously silent is the one case ears are
+      // needed for: keep it for a listen, only when asked.
+      if (process.env.STT_DUMP) {
+        const file = `.data/stt-rejected-${Date.now()}.${audioFormat(message.mime) ?? "bin"}`;
+        void Bun.write(file, audio).catch(() => {});
+        console.log(`stt dump: ${file}`);
+      }
       if (saidMs >= UNHEARD_MS) return tell(ws, notice("heardNothing"));
       ws.send(JSON.stringify({ type: "unheard" }));
     };
