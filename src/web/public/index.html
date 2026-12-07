@@ -1114,7 +1114,9 @@
         pauseButton.setAttribute("aria-pressed", String(paused));
         pauseButton.setAttribute("aria-label", paused ? t("resume") : t("pause"));
         pauseButton.title = paused ? t("resume") : t("pause");
-        sayInput.disabled = !open || turnBusy || paused;
+        // Typing stays open while the agent works: a typed line joins the same
+        // queue as speech and stops the turn at its next step.
+        sayInput.disabled = !open || paused;
         sayInput.placeholder = paused ? t("askPaused") : t("ask");
         // End waits for a turn: the browser must not be reset under a tool.
         endButton.disabled = phase !== "live" || turnBusy;

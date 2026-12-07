@@ -82,7 +82,6 @@ export type Notice =
   | "notRunning"
   | "anotherVisitor"
   | "agentOff"
-  | "stillWorking"
   | "voiceBudget"
   | "tooManyTurns"
   | "speechOff"
@@ -123,7 +122,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'the demo is not running — press Start',
       anotherVisitor: 'another visitor is driving this browser',
       agentOff: 'the agent is off right now — nothing can answer',
-      stillWorking: 'still working on the previous line',
       voiceBudget: "the demo's budget for today is used up — thanks for trying it",
       tooManyTurns: 'too many turns in a minute; wait a moment',
       speechOff: 'the voice is off right now; the answers are in the chat',
@@ -197,7 +195,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'die Demo läuft nicht — klicken Sie auf „Start“',
       anotherVisitor: 'ein anderer Besucher steuert gerade diesen Browser',
       agentOff: 'der Agent ist gerade aus — niemand kann antworten',
-      stillWorking: 'ich arbeite noch an der letzten Zeile',
       voiceBudget: 'das Tagesbudget der Demo ist aufgebraucht — danke fürs Ausprobieren',
       tooManyTurns: 'zu viele Zeilen in einer Minute — einen Moment bitte',
       speechOff: 'die Stimme ist gerade aus; die Antworten stehen im Chat',
@@ -271,7 +268,6 @@ export const LANGUAGES: Language[] = [
       notRunning: "la démo n'est pas lancée — cliquez sur « Démarrer »",
       anotherVisitor: 'un autre visiteur pilote ce navigateur',
       agentOff: "l'agent est éteint pour le moment — personne ne peut répondre",
-      stillWorking: 'je travaille encore sur la ligne précédente',
       voiceBudget: "le budget du jour pour la démo est épuisé — merci d'avoir essayé",
       tooManyTurns: 'trop de lignes en une minute — patientez un instant',
       speechOff: 'la voix est coupée pour le moment ; les réponses sont dans le chat',
@@ -345,7 +341,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'la demo no está en marcha — pulsa «Empezar»',
       anotherVisitor: 'otro visitante está controlando este navegador',
       agentOff: 'el agente está apagado ahora mismo — nadie puede responder',
-      stillWorking: 'sigo trabajando en la línea anterior',
       voiceBudget: 'el presupuesto de hoy de la demo se ha agotado — gracias por probarla',
       tooManyTurns: 'demasiadas líneas en un minuto — espera un momento',
       speechOff: 'la voz está apagada ahora mismo; las respuestas están en el chat',
@@ -419,7 +414,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'la demo non è avviata — premi «Avvia»',
       anotherVisitor: 'un altro visitatore sta usando questo browser',
       agentOff: "l'agente è spento in questo momento — nessuno può rispondere",
-      stillWorking: 'sto ancora lavorando alla riga precedente',
       voiceBudget: 'il budget di oggi della demo è esaurito — grazie per averla provata',
       tooManyTurns: 'troppe righe in un minuto — aspetta un momento',
       speechOff: 'la voce è spenta in questo momento; le risposte sono in chat',
@@ -493,7 +487,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'de demo loopt niet — klik op ‘Start’',
       anotherVisitor: 'een andere bezoeker bestuurt deze browser',
       agentOff: 'de agent staat uit — er kan niemand antwoorden',
-      stillWorking: 'ik ben nog met de vorige regel bezig',
       voiceBudget: 'het dagbudget van de demo is op — bedankt voor het proberen',
       tooManyTurns: 'te veel regels in een minuut — wacht even',
       speechOff: 'de stem staat uit; de antwoorden staan in de chat',
@@ -567,7 +560,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'demo nie jest uruchomione — kliknij „Start”',
       anotherVisitor: 'inny gość steruje teraz tą przeglądarką',
       agentOff: 'agent jest teraz wyłączony — nikt nie odpowie',
-      stillWorking: 'wciąż pracuję nad poprzednim zdaniem',
       voiceBudget: 'dzienny limit demo został wyczerpany — dziękujemy za próbę',
       tooManyTurns: 'za dużo zdań w ciągu minuty — chwilkę proszę',
       speechOff: 'mowa jest teraz wyłączona; odpowiedzi są w czacie',
@@ -641,7 +633,6 @@ export const LANGUAGES: Language[] = [
       notRunning: 'демо не запущено — нажмите «Начать»',
       anotherVisitor: 'этим браузером сейчас управляет другой гость',
       agentOff: 'агент сейчас выключен — ответить некому',
-      stillWorking: 'ещё работаю над прошлой фразой',
       voiceBudget: 'дневной лимит демо исчерпан — спасибо, что попробовали',
       tooManyTurns: 'слишком много фраз за минуту — подождите немного',
       speechOff: 'озвучка сейчас выключена; ответы — в чате',

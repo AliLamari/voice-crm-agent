@@ -11,7 +11,6 @@ const KEYS: Notice[] = [
   "notRunning",
   "anotherVisitor",
   "agentOff",
-  "stillWorking",
   "voiceBudget",
   "tooManyTurns",
   "speechOff",

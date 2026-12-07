@@ -256,7 +256,10 @@ is our own.
   flight is allowed to finish, then reported truthfully.
 - Two lines in a row are both transcribed, even when the second arrives while
   the first is still being recognised: nothing is refused with "repeat it in a
-  moment".
+  moment". A step boundary waits for a sentence that is on its way in, rather
+  than doing the next step and redoing it a moment later.
+- Typing works while the agent is working: a typed line joins the same queue as
+  a spoken one, and the composer is never locked by a turn.
 - A line said while the agent is working is not lost and not merged: it appears
   in the chat at once, and the running turn stops at its next step — the tool it
   had already started is allowed to finish — and answers from there, with the

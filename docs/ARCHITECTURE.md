@@ -393,6 +393,16 @@ The queue is checked in `runTurn` and nowhere else:
   being written supersedes it, so the visitor is not answered over after they
   have already moved on.
 
+Before deciding, a boundary waits for anything being recognised (`settleAudio`,
+bounded at 6 s): the words probably change what the next step should be, and
+stepping past them means doing that step twice. A clip that turns out to be
+nothing leaves the queue empty and the turn simply continues.
+
+Typing and speech are the same path: a typed line while a turn runs joins
+`pendingLines` instead of being refused with "still working", and the composer
+stays open during a turn. That is also how the queue is checked — `TEXT=1` drives
+the gate through the composer, deterministically and without a recognizer.
+
 The stopped turn is followed by a new one carrying that line, and the model sees
 both: what it already did, and what was just said. It decides the rest from
 there — new steps, an adapted plan, or an answer first. Nothing is replayed from

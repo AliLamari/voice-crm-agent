@@ -36,7 +36,7 @@ export async function runTurn(options: {
    * conversation, and the new line is run as the next turn — the model then sees
    * what it did and what was said, and decides the rest from both.
    */
-  pending?: () => boolean;
+  pending?: () => boolean | Promise<boolean>;
 }): Promise<{ cost: number }> {
   // A guard against a loop, not a budget for the task: an edit needs its own
   // steps on top of navigation, and one value at a time on a settings page needs
@@ -67,7 +67,7 @@ export async function runTurn(options: {
     // supersedes it, and saying it would answer a question the visitor has
     // already moved past.
     if (!reply.calls.length) {
-      if (pending?.()) return { cost };
+      if (await pending?.()) return { cost };
       if (reply.text) await say("agent", reply.text);
       return { cost };
     }
@@ -98,7 +98,7 @@ export async function runTurn(options: {
     // A step boundary is the only safe place to stop: the tool that was running
     // has finished and nothing is half-done. The turn ends here, and the line the
     // visitor said meanwhile runs next, with these tool results in front of it.
-    if (pending?.()) return { cost };
+    if (await pending?.()) return { cost };
   }
 
   // Not the model's words: a turn that ran long is stopped, and the next line

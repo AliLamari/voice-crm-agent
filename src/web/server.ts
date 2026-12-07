@@ -363,6 +363,19 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
   await drainTranscriptions();
 }
 
+/**
+ * Waits until nothing is being transcribed, so a step boundary never runs past
+ * a sentence that is still on its way in. Bounded: a noisy microphone must not
+ * stall a turn, and nothing in flight for a few seconds means there is nothing
+ * to wait for.
+ */
+async function settleAudio(): Promise<void> {
+  const deadline = Date.now() + 6_000;
+  while ((audioBusy || audioQueue.length > 0) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /** One clip at a time, in the order they were spoken. */
 async function drainTranscriptions(): Promise<void> {
   if (audioBusy) return;
@@ -1172,19 +1185,29 @@ async function handleUserTurn(
   if (!clean) return;
   if (sessionState !== "live") return tell(ws, notice("notRunning"));
 
-  // The line is shown even when the turn is refused: a chat that silently
-  // swallows what was said reads as broken. A line that arrived during a turn
-  // was already shown when it was heard.
-  if (!shown) await emit("user", clean);
-
   const id = connectionIds.get(ws);
   if (id === undefined) return;
   const now = Date.now();
   const holder = lease.holder(now);
   if (holder !== null && holder !== id) return tell(ws, notice("anotherVisitor"));
 
+  // A line typed or said while a turn is running is not refused: it joins the
+  // same queue as speech and stops the turn at its next step. Typing and
+  // speaking behave the same, which is also how the queue is tested.
+  if (turnBusy) {
+    if (!shown) await emit("user", clean);
+    pendingLines.push({ text: clean, ws });
+    console.log(`turn queued ${clean.length}c behind a running turn`);
+    ws.send(JSON.stringify({ type: "queued" }));
+    return;
+  }
+
+  // The line is shown even when the turn is refused: a chat that silently
+  // swallows what was said reads as broken. A line that arrived during a turn
+  // was already shown when it was heard.
+  if (!shown) await emit("user", clean);
+
   if (!llm) return tell(ws, notice("agentOff"));
-  if (turnBusy) return tell(ws, notice("stillWorking"));
   if (!daily.allow(dayKey(now))) return tell(ws, notice("voiceBudget"));
   if (!budget.allow(now)) return tell(ws, notice("tooManyTurns"));
 
@@ -1228,7 +1251,13 @@ async function handleUserTurn(
       say: (kind, text) => (gen === generation ? emit(kind, text) : Promise.resolve()),
       // A line said during the turn stops it at the next step boundary; it then
       // runs as the next turn, with the work already done in front of the model.
-      pending: () => pendingLines.length > 0,
+      // A turn does not step past a sentence that is being recognised: the
+      // words probably change what the next step should be, and doing it anyway
+      // means doing it twice.
+      pending: async () => {
+        await settleAudio();
+        return pendingLines.length > 0;
+      },
     });
     daily.take(dayKey());
     saveUsage();

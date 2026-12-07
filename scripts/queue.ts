@@ -106,8 +106,10 @@ try {
   );
 
   const audio = new Map<string, { mime: string; data: string }>();
-  for (const name of Object.keys(SCENARIOS)) {
-    for (const line of SCENARIOS[name]!.voice) audio.set(line.text, await heard(line.text));
+  if (!process.env.TEXT) {
+    for (const name of Object.keys(SCENARIOS)) {
+      for (const line of SCENARIOS[name]!.voice) audio.set(line.text, await heard(line.text));
+    }
   }
 
   for (const [name, scenario] of Object.entries(SCENARIOS)) {
@@ -123,8 +125,17 @@ try {
     for (const line of scenario.voice) {
       const wait = line.at - (Date.now() - started);
       if (wait > 0) await viewer.page.waitForTimeout(wait);
-      const clip = audio.get(line.text)!;
-      await send({ type: "utterance", mime: clip.mime, data: clip.data });
+      // `TEXT=1` sends the line as if it were typed: the queue is the same and
+      // the run is deterministic, which is what a regression check needs.
+      if (process.env.TEXT) {
+        // Typed into the page's own composer, which is open during a turn: the
+        // page's socket owns the browser, so this is the visitor's own path.
+        await viewer.page.locator("#say").fill(line.text);
+        await viewer.page.locator("#say").press("Enter");
+      } else {
+        const clip = audio.get(line.text)!;
+        await send({ type: "utterance", mime: clip.mime, data: clip.data });
+      }
     }
 
     // Everything has to settle: the turn, the injected line, and the answer.
