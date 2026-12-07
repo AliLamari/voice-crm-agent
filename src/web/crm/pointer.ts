@@ -26,6 +26,8 @@ type PointerApi = {
   x: number;
   y: number;
   place: (x: number, y: number) => void;
+  /** The element under the arrow when it stopped: if it goes, the arrow does. */
+  anchor: Element | null;
   ring: (box: Box, ms: number) => void;
   ripple: (x: number, y: number) => void;
 };
@@ -45,7 +47,7 @@ function installLayer(input: { accent: string }): void {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
   host.innerHTML = [
-    `<svg width="20" height="26" viewBox="0 0 20 26" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35))">`,
+    `<svg width="20" height="26" viewBox="0 0 20 26" style="position:absolute;left:0;top:0;overflow:visible;transition:opacity 180ms ease-out;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35))">`,
     `<path d="M3 2 L3 20.5 L7.6 15.6 L10.6 22.6 L13.4 21.4 L10.5 14.6 L16.6 14.2 Z" fill="#111418" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
     `<div data-role="ring" style="position:absolute;display:none;box-sizing:border-box;border:2px solid ${input.accent};border-radius:6px;background:rgba(47,168,107,0.12)"></div>`,
     `<div data-role="ripple" style="position:absolute;display:none;box-sizing:border-box;border:2px solid ${input.accent};border-radius:50%"></div>`,
@@ -60,10 +62,13 @@ function installLayer(input: { accent: string }): void {
   view.__agentPointer = {
     x: window.innerWidth * 0.5,
     y: window.innerHeight * 0.62,
+    anchor: null,
     place(x, y) {
       this.x = x;
       this.y = y;
       arrow.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
+      // A move is a hand doing something: whatever it was left over is over.
+      arrow.style.opacity = "1";
     },
     ring(box, ms) {
       ring.style.display = "block";
@@ -93,7 +98,17 @@ function installLayer(input: { accent: string }): void {
       requestAnimationFrame(step);
     },
   };
-  view.__agentPointer.place(window.innerWidth * 0.5, window.innerHeight * 0.62);
+  view.__agentPointer?.place(window.innerWidth * 0.5, window.innerHeight * 0.62);
+  // The button under the hand can go away on its own (a dialog closing, a list
+  // repainting). A pointer floating over nothing reads as a glitch, so it fades
+  // until the next move puts it somewhere real.
+  window.setInterval(() => {
+    const api = view.__agentPointer;
+    if (!api?.anchor) return;
+    if (api.anchor.isConnected && api.anchor.getClientRects().length > 0) return;
+    api.anchor = null;
+    arrow.style.opacity = "0";
+  }, 250);
 }
 
 /** Glides the arrow to the middle of the box; resolves on arrival. */
@@ -116,6 +131,9 @@ function movePointer(input: { box: Box; duration: number }): Promise<void> {
       if (t < 1) requestAnimationFrame(step);
       else {
         window.clearTimeout(fallback);
+        // What the arrow is now over: if that element disappears, the arrow
+        // fades instead of hanging over an empty spot.
+        state.anchor = document.elementFromPoint(to.x, to.y);
         resolve();
       }
     };

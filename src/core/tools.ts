@@ -133,11 +133,14 @@ export const TOOL_SCHEMA = [
     function: {
       name: "highlight",
       description:
-        "Point at something on screen without touching it: ring it for a few seconds. Use it when the visitor asks where something is, then say where it is in one sentence. The target is a handle from the last readPage (f1, a2, r3) or a section name from the menu.",
+        "Point at something on screen without touching it: ring it for a few seconds. Use it when the visitor asks where something is or when the answer is about an area of the page, then say it in one sentence. The target is a handle from the last readPage (f1, a2, r3), an area word (list, form, record, toolbar, menu, search, folders, dashboard) or a section name from the menu.",
       parameters: {
         type: "object",
         properties: {
-          target: { type: "string", description: "Handle from readPage, e.g. f2 or r1, or a section name." },
+          target: {
+            type: "string",
+            description: "Handle from readPage (f2, r1), an area word (list, form, toolbar, menu), or a section name.",
+          },
         },
         required: ["target"],
         additionalProperties: false,

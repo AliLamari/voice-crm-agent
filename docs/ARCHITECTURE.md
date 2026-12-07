@@ -632,9 +632,16 @@ system to keep in sync, and the same pixels at every canvas size.
   binding: `context.exposeBinding("__agentHover", …)` is called only when the
   state changes, and the server broadcasts `{ type: "cursor", shape }`; the panel
   sets `canvas.style.cursor`. Movement costs nothing.
-- **`highlight(target)`** rings a handle or a menu item for ~6 s with the same
-  frame; it resolves the target through the same handle check as every action and
-  refuses a target that is not on the current screen.
+- **`highlight(target)`** rings a handle, an area or a menu item for ~5–6 s with
+  the same frame. Areas are a small table of words to selectors (`act.ts`
+  `regionSelector`: list, form/record, toolbar, menu, search, folders,
+  dashboard), table-tested, so "this list" can be shown without the model
+  inventing a selector. A handle is still resolved through the same check as
+  every action, and a target that is not on screen is refused.
+- **When the target goes, the arrow goes.** After a move the arrow remembers the
+  element under its tip; if that element is detached or has no box, the arrow
+  fades out (180 ms) until the next move. The hover frame does the same, checked
+  every 250 ms.
 - **Off by default.** `CRM_POINTER=1` is set by the demo supervisor only. Gates
   (`tour`, `flow`, `chaos`, `scenarios`) run without it. Measured cost with it on:
   a board-row click 439 ms versus 109 ms without (one 300 ms glide), a section

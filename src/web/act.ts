@@ -431,9 +431,40 @@ export async function typeInto(
 }
 
 /**
+ * The areas of a page an answer can be about. A visitor saying "this list" or
+ * "the toolbar" means the whole region, not a handle, and the model should be
+ * able to show it without inventing a selector.
+ */
+const REGIONS: Record<string, string> = {
+  list: ".list-container, .list",
+  table: ".list-container, .list",
+  form: ".record",
+  record: ".record",
+  toolbar: ".page-header .header-buttons",
+  button: ".page-header .header-buttons",
+  menu: "#navbar",
+  navigation: "#navbar",
+  sidebar: "#navbar",
+  search: ".search-container",
+  dashboard: ".dashboard",
+  folder: ".folders-container",
+};
+
+/** "the folders", "Lists", "record" → the selector of that area, or nothing. */
+export function regionSelector(name: string): string {
+  const key = name
+    .trim()
+    .toLowerCase()
+    .replace(/^the\s+/, "")
+    .replace(/s$/, "");
+  return REGIONS[key] ?? "";
+}
+
+/**
  * Rings what the visitor asked about — "where is the table?" — without touching
- * it. A handle from the last read is the exact thing the model saw; a section
- * name falls back to its menu item, which is what a person would point at.
+ * it. A handle from the last read is the exact thing the model saw; a region
+ * word ("list", "toolbar") rings that area; a section name falls back to its
+ * menu item, which is what a person would point at.
  */
 export async function highlightOnScreen(page: Page, target: string): Promise<ActResult<{ label: string }>> {
   const wanted = target.trim();
@@ -449,6 +480,18 @@ export async function highlightOnScreen(page: Page, target: string): Promise<Act
     }
     await highlightTarget(page, element);
     return { ok: true, value: { label } };
+  }
+
+  const region = regionSelector(wanted);
+  if (region) {
+    const area = page.locator(region).first();
+    if (await area.count()) {
+      const box = await area.boundingBox().catch(() => null);
+      if (box && box.width > 1 && box.height > 1) {
+        await highlightTarget(page, area, 5_000);
+        return { ok: true, value: { label: wanted } };
+      }
+    }
   }
 
   const section = page.locator("#navbar a").filter({ hasText: wanted }).first();
