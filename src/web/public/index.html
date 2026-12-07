@@ -423,28 +423,34 @@
 
       .composer { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--rule-soft); }
       .composer[hidden] { display: none; }
-      /* The input takes every pixel the controls do not, so End sits at the
-         card's right edge instead of floating in the middle. */
-      .field { flex: 1 1 auto; }
+      /* An icon, not the word: "Завершить" ate half the input in Russian and
+         still said less than the door it draws. */
       .end {
         flex: none;
-        font: inherit;
-        font-size: 12px;
-        padding: 9px 18px;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        display: grid;
+        place-items: center;
         border: 1px solid var(--rule);
-        border-radius: var(--pill);
+        border-radius: 50%;
         background: transparent;
         color: var(--ink);
         cursor: pointer;
+        transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
       }
-      .end:hover { background: var(--rule-soft); }
+      /* The same box and motion as Pause, so the two round controls read as a
+         set; an icon alone at a smaller size looked like a mistake. */
+      .end svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .end:hover:not(:disabled) { background: var(--rule-soft); }
+      .end:disabled { opacity: 0.45; cursor: default; }
       .end:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
       /* Pause is a state, so it reads as one: quiet while running, amber
          while the whole conversation is on hold. */
       .ghost {
         flex: none;
-        width: 34px;
-        height: 34px;
+        width: 40px;
+        height: 40px;
         display: grid;
         place-items: center;
         border: 1px solid var(--rule-soft);
@@ -575,11 +581,18 @@
       @media (max-width: 719px) {
         .intro-card { max-width: 360px; }
       }
+      /* One height for the whole composer row: the input, the mic inside it and
+         both buttons on the right. They used to differ by 10px, and the row read
+         as three unrelated pieces. */
       .field {
+        /* The input takes every pixel the controls do not, so End sits at the
+           card's right edge instead of floating in the middle. */
+        flex: 1 1 auto;
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 5px 5px 5px 16px;
+        min-height: 40px;
+        padding: 0 4px 0 16px;
         background: var(--paper);
         border: 1px solid var(--rule-soft);
         border-radius: var(--pill);
@@ -588,9 +601,10 @@
       .say {
         flex: 1;
         min-width: 0;
+        align-self: stretch;
         font: inherit;
         font-size: 13px;
-        padding: 8px 0;
+        padding: 0;
         border: 0;
         background: none;
         color: var(--ink);
@@ -600,8 +614,8 @@
       .say:disabled { color: var(--ink-3); }
       .mic {
         flex: none;
-        width: 34px;
-        height: 34px;
+        width: 30px;
+        height: 30px;
         display: grid;
         place-items: center;
         border: 1px solid var(--rule);
@@ -700,7 +714,7 @@
         <div class="chips" id="suggest"></div>
         <div class="composer" id="composer">
           <div class="field">
-            <input class="say" id="say" type="text" placeholder="Ask, or say what to do…" autocomplete="off" />
+            <input class="say" id="say" type="text" placeholder="Ask…" aria-label="Message" autocomplete="off" />
             <button class="mic" id="mic" type="button" title="Listening" aria-label="Listening" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="12" rx="3" />
@@ -721,7 +735,12 @@
               <path class="icon-play" d="M7.6 4.2 19.6 12 7.6 19.8Z" />
             </svg>
           </button>
-          <button class="end" id="end" type="button" title="End the demo">End</button>
+          <button class="end" id="end" type="button" title="End the demo" aria-label="End the demo">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" />
+              <path d="M15 8l4 4-4 4M19 12H9" />
+            </svg>
+          </button>
         </div>
       </aside>
     </main>
@@ -1117,7 +1136,10 @@
         // Typing stays open while the agent works: a typed line joins the same
         // queue as speech and stops the turn at its next step.
         sayInput.disabled = !open || paused;
-        sayInput.placeholder = paused ? t("askPaused") : t("ask");
+        // A disabled field cannot be paused with a hint: one placeholder, and a
+        // real name for screen readers, since a placeholder is not a label.
+        sayInput.placeholder = t("ask");
+        sayInput.setAttribute("aria-label", t("askLabel"));
         // End waits for a turn: the browser must not be reset under a tool.
         endButton.disabled = phase !== "live" || turnBusy;
         composer.hidden = phase !== "live";
@@ -1178,7 +1200,8 @@
         languageIntro.setAttribute("aria-label", t("language"));
         introFine.textContent = t("introFine");
         renderCard();
-        endButton.textContent = t("end");
+        // The button is an icon now: its name lives in the label, not the text.
+        endButton.setAttribute("aria-label", t("end"));
         endButton.title = t("endTitle");
         // The pill and the controls are painted from their own state; repaint
         // them here so a language change is visible immediately, not on the
@@ -1411,7 +1434,6 @@
         chatNote.classList.remove("active");
         noteDot.className = "dot";
         chatNote.title = "OPENROUTER_API_KEY is not set";
-        sayInput.placeholder = "agent off — no key";
         micButton.title = "the mic needs a key";
         micButton.setAttribute("aria-label", "the mic needs a key");
         applyControls();

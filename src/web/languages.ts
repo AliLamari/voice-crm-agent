@@ -45,8 +45,9 @@ export type UiStrings = {
   resume: string;
   end: string;
   endTitle: string;
+  /** Accessible name of the composer's input: a placeholder is not a label. */
+  askLabel: string;
   ask: string;
-  askPaused: string;
   /** One line in the chat when the conversation is paused, with a Resume chip. */
   pausedHint: string;
   micListening: string;
@@ -158,8 +159,8 @@ export const LANGUAGES: Language[] = [
       resume: "Resume — listen and speak again",
       end: "End",
       endTitle: "End the demo",
-      ask: "Ask, or say what to do…",
-      askPaused: "paused — press play to resume",
+      askLabel: "Message",
+      ask: "Ask…",
       pausedHint: "paused — press Resume to continue",
       micListening: "Listening — Pause stops it",
       micPaused: "Paused — press Resume to listen",
@@ -231,8 +232,8 @@ export const LANGUAGES: Language[] = [
       resume: "Weiter — wieder hören und sprechen",
       end: "Beenden",
       endTitle: "Demo beenden",
-      ask: "Fragen oder sagen, was zu tun ist…",
-      askPaused: "pausiert — zum Fortsetzen abspielen",
+      askLabel: "Nachricht",
+      ask: "Fragen…",
       pausedHint: "pausiert — zum Fortsetzen Resume drücken",
       micListening: "Hört zu — Pause stoppt es",
       micPaused: "Pausiert — Weiter drücken zum Zuhören",
@@ -304,8 +305,8 @@ export const LANGUAGES: Language[] = [
       resume: "Reprendre — réécouter et parler",
       end: "Terminer",
       endTitle: "Terminer la démo",
-      ask: "Posez une question ou dites quoi faire…",
-      askPaused: "en pause — appuyez sur lecture pour reprendre",
+      askLabel: "Message",
+      ask: "Demandez…",
       pausedHint: "en pause — appuyez sur Resume pour continuer",
       micListening: "À l'écoute — Pause l'arrête",
       micPaused: "En pause — Reprendre pour écouter",
@@ -377,8 +378,8 @@ export const LANGUAGES: Language[] = [
       resume: "Reanudar — volver a escuchar y hablar",
       end: "Terminar",
       endTitle: "Terminar la demo",
-      ask: "Pregunta o di qué hacer…",
-      askPaused: "en pausa — pulsa reproducir para continuar",
+      askLabel: "Mensaje",
+      ask: "Escribe…",
       pausedHint: "en pausa — pulsa Resume para continuar",
       micListening: "Escuchando — Pausa lo detiene",
       micPaused: "En pausa — pulsa Reanudar para escuchar",
@@ -450,8 +451,8 @@ export const LANGUAGES: Language[] = [
       resume: "Riprendi — ascolta e parla di nuovo",
       end: "Termina",
       endTitle: "Termina la demo",
-      ask: "Chiedi o di' cosa fare…",
-      askPaused: "in pausa — premi play per riprendere",
+      askLabel: "Messaggio",
+      ask: "Chiedi…",
       pausedHint: "in pausa — premi Resume per continuare",
       micListening: "In ascolto — Pausa lo ferma",
       micPaused: "In pausa — premi Riprendi per ascoltare",
@@ -523,8 +524,8 @@ export const LANGUAGES: Language[] = [
       resume: "Hervatten — weer luisteren en spreken",
       end: "Stoppen",
       endTitle: "Demo stoppen",
-      ask: "Vraag iets of zeg wat te doen…",
-      askPaused: "gepauzeerd — druk op afspelen om door te gaan",
+      askLabel: "Bericht",
+      ask: "Typ…",
       pausedHint: "gepauzeerd — druk op Resume om door te gaan",
       micListening: "Luistert — Pauze stopt het",
       micPaused: "Gepauzeerd — druk op Hervatten om te luisteren",
@@ -596,8 +597,8 @@ export const LANGUAGES: Language[] = [
       resume: "Wznów — słuchaj i mów dalej",
       end: "Zakończ",
       endTitle: "Zakończ demo",
-      ask: "Zapytaj albo powiedz, co zrobić…",
-      askPaused: "wstrzymane — naciśnij odtwarzanie, aby wznowić",
+      askLabel: "Wiadomość",
+      ask: "Zapytaj…",
       pausedHint: "wstrzymane — naciśnij Resume, aby kontynuować",
       micListening: "Słucha — Pauza to zatrzyma",
       micPaused: "Wstrzymane — naciśnij Wznów, aby słuchać",
@@ -669,8 +670,8 @@ export const LANGUAGES: Language[] = [
       resume: "Продолжить — снова слушать и говорить",
       end: "Завершить",
       endTitle: "Завершить демо",
-      ask: "Спросите или скажите, что сделать…",
-      askPaused: "пауза — нажмите воспроизведение, чтобы продолжить",
+      askLabel: "Сообщение",
+      ask: "Спросите…",
       pausedHint: "пауза — нажмите Resume, чтобы продолжить",
       micListening: "Слушаю — пауза остановит",
       micPaused: "Пауза — нажмите «Продолжить», чтобы слушать",
