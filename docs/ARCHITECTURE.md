@@ -918,7 +918,6 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `voice.sttTurns` | 300 | hard cap on transcribed utterances per process |
 | `voice.agentModel` | `anthropic/claude-haiku-5.5` | followed the flow at ~1 s per call; gpt-5-nano needed reasoning and misread names without it |
 | `voice.turnsPerMinute` | 40 | a minute window across all viewers; loose enough for two people talking at once, tight enough to bound a loop |
-| `voice.maxTurns` | 400 | per process, bounded even if the day counter is reset |
 | `voice.dailyTurns` | 600 | persisted in `.data/usage.json`, survives restarts (~$1.4/day worst case) |
 | `MAX_SESSIONS` | 5 | simultaneous demos; each is a process with a browser |
 | `IDLE_MINUTES` | 10 | a demo nobody watches is stopped and its browser freed |
@@ -929,7 +928,7 @@ Test and ops seams are listed there too, so they are discoverable:
 `VOICE_TTS_MODEL`, `VOICE_DAILY_CHARS`, `VOICE_STT_MODEL`,
 `VOICE_SUGGEST_MODEL`,
 `VOICE_STT_LANGUAGE`, `VOICE_STT_PROMPT`, `VOICE_STT_TURNS`, `VOICE_AGENT_MODEL`,
-`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`, `VOICE_DAILY_TURNS`, `VOICE_TTS`,
+`VOICE_TURNS_PER_MINUTE`, `VOICE_DAILY_TURNS`, `VOICE_TTS`,
 `VOICE_STT`.
 
 Each turn logs the model's own `usage.cost` and what is left of the day, e.g.

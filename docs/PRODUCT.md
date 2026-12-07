@@ -556,12 +556,13 @@ Next, in order:
 - `bun test` — the synthetic gate: revision binding, duplicate consent, the
   yes/no table, the tool loop with a stubbed model, the turn/lease/day budgets.
   No network, no browser.
-- Voice limits, all overridable by env: 40 turns per minute across all viewers,
-  400 per process, 600 per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_MAX_TURNS`,
-  `VOICE_DAILY_TURNS`). A curious visitor must not hit a cap before they are
-  done; the cap is a wallet guard, not a pace. The day counter lives in `.data/usage.json` and survives
-  restarts; the first viewer to speak holds the browser until they leave or go
-  quiet for two minutes.
+- Voice limits, all overridable by env: 40 turns per minute across all viewers
+  and 600 turns per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_DAILY_TURNS`), split
+  into a grant of 120 per demo that comes back to the day when the demo ends. A
+  curious visitor must not hit a cap before they are done; the cap is a wallet
+  guard, not a pace. The day's ledger is the supervisor's (`.data/voice-pool.json`)
+  and survives restarts; the first viewer to speak holds the browser until they
+  leave or go quiet for two minutes.
 - `bun run flow` — the end-to-end drill: create `Voice Test <timestamp>`, correct
   the last name, save behind the confirmation gate, reload the record by id and
   compare every field; then show that a save without a name comes back as a typed

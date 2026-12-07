@@ -37,13 +37,13 @@ describe("grant and refund", () => {
 
   test("unused turns go back, so the next visit is not punished for this one", () => {
     const pool = { turns: 480, chars: 48_000 };
-    refund(pool, perDemo, { turns: 5, chars: 400 });
+    expect(refund(pool, perDemo, { turns: 5, chars: 400 })).toEqual({ turns: 115, chars: 11_600 });
     expect(pool).toEqual({ turns: 595, chars: 59_600 });
   });
 
   test("a demo that spent more than it was granted cannot grow the day", () => {
     const pool = { turns: 480, chars: 48_000 };
-    refund(pool, perDemo, { turns: 200, chars: 20_000 });
+    expect(refund(pool, perDemo, { turns: 200, chars: 20_000 })).toEqual({ turns: 0, chars: 0 });
     expect(pool).toEqual({ turns: 480, chars: 48_000 });
   });
 

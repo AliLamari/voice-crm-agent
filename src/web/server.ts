@@ -7,7 +7,7 @@ import { looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
 import { DraftGate, isNo, isYes } from "../core/gate";
 import { DriverLease } from "../core/lease";
-import { TurnBudget } from "../core/limits";
+import { TurnWindow } from "../core/limits";
 import { openRouterLlm, type Llm, type LlmMessage } from "../core/llm";
 import { systemPromptFor } from "../core/prompt";
 import { DailyCounter } from "../core/spend";
@@ -427,7 +427,7 @@ const llm: Llm | null = config.voice.apiKey
 
 // Wallet guards and one driver per browser. The daily count is written to disk,
 // because a restart must not hand the public page a fresh budget.
-const budget = new TurnBudget(config.voice.maxTurns, config.voice.turnsPerMinute);
+const budget = new TurnWindow(config.voice.turnsPerMinute);
 const lease = new DriverLease(120_000);
 const daily = new DailyCounter(config.voice.dailyTurns);
 const dailyChars = new DailyCounter(config.voice.dailyChars);

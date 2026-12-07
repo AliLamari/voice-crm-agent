@@ -38,9 +38,14 @@ export function grant(pool: Pool, perDemo: Share): Share {
 }
 
 /** What a demo did not spend goes back, so the next visit gets it instead. */
-export function refund(pool: Pool, share: Share, used: Share): void {
-  pool.turns += Math.max(0, share.turns - Math.max(0, used.turns));
-  pool.chars += Math.max(0, share.chars - Math.max(0, used.chars));
+export function refund(pool: Pool, share: Share, used: Share): Share {
+  const returned: Share = {
+    turns: Math.max(0, share.turns - Math.max(0, used.turns)),
+    chars: Math.max(0, share.chars - Math.max(0, used.chars)),
+  };
+  pool.turns += returned.turns;
+  pool.chars += returned.chars;
+  return returned;
 }
 
 /** What the supervisor knows about an engine when it has to place a visitor. */

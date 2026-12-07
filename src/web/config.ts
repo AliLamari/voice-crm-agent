@@ -115,13 +115,13 @@ export const config = {
     /** Writes the three next-line chips after a turn; same model, tiny prompt. */
     suggestModel: text("VOICE_SUGGEST_MODEL", "anthropic/claude-haiku-5.5"),
     /**
-     * Wallet guards: a minute window across every viewer, a hard count for the
-     * process, and a daily count that survives restarts. Sized for a curious
-     * visitor, not for a script — a curious one hits a low cap in a minute and
-     * reads it as a broken demo — while staying loose enough that two people
-     * talking at once do not lock each other out.
+     * Wallet guards: a minute window across every viewer and a daily count that
+     * survives restarts (the daily count is the supervisor's pool, handed to
+     * each engine as a grant). Sized for a curious visitor, not for a script — a
+     * curious one hits a low cap in a minute and reads it as a broken demo —
+     * while staying loose enough that two people talking at once do not lock
+     * each other out.
      */
-    maxTurns: count("VOICE_MAX_TURNS", 400, 1),
     turnsPerMinute: count("VOICE_TURNS_PER_MINUTE", 40, 1),
     dailyTurns: count("VOICE_DAILY_TURNS", 600, 1),
   },

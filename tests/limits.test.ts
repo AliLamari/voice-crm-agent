@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { DriverLease } from "../src/core/lease";
-import { TurnBudget } from "../src/core/limits";
+import { TurnWindow } from "../src/core/limits";
 import { DailyCounter } from "../src/core/spend";
 
-describe("TurnBudget", () => {
+describe("TurnWindow", () => {
   test("refuses after the per-minute window fills", () => {
-    const budget = new TurnBudget(10, 3);
+    const budget = new TurnWindow(3);
     const at = 1_000_000;
     expect(budget.allow(at)).toBe(true);
     expect(budget.allow(at + 1_000)).toBe(true);
@@ -15,21 +15,23 @@ describe("TurnBudget", () => {
   });
 
   test("the window slides, and a refusal costs nothing", () => {
-    const budget = new TurnBudget(10, 2);
+    const budget = new TurnWindow(2);
     const at = 1_000_000;
     expect(budget.allow(at)).toBe(true);
     expect(budget.allow(at + 1_000)).toBe(true);
     expect(budget.allow(at + 30_000)).toBe(false);
+    // The refused turn left no stamp: a minute after the first, both old stamps
+    // are out of the window and both slots are free again.
     expect(budget.allow(at + 61_000)).toBe(true);
-    expect(budget.left).toBe(7);
+    expect(budget.allow(at + 61_500)).toBe(true);
+    expect(budget.allow(at + 62_000)).toBe(false);
   });
 
-  test("the process cap outlives the minute window", () => {
-    const budget = new TurnBudget(2, 10);
+  test("a window of one allows one turn a minute", () => {
+    const budget = new TurnWindow(1);
     expect(budget.allow(0)).toBe(true);
-    expect(budget.allow(60_001)).toBe(true);
-    expect(budget.allow(120_002)).toBe(false);
-    expect(budget.left).toBe(0);
+    expect(budget.allow(59_999)).toBe(false);
+    expect(budget.allow(60_000)).toBe(true);
   });
 });
 

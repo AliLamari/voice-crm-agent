@@ -174,9 +174,11 @@ async function giveBack(child: Child): Promise<void> {
   // A demo that outlived its day returns nothing: its grant came from a wallet
   // that no longer exists.
   if (child.grantDay !== poolDay) return;
-  refund(pool, child.share, await usedOf(child.port, child.grantDay));
+  const returned = refund(pool, child.share, await usedOf(child.port, child.grantDay));
   savePool();
-  console.log(`demo ${short(child.id)} returned ${pool.turns} turns to the day`);
+  console.log(
+    `demo ${short(child.id)} returned ${returned.turns} turns, ${returned.chars} chars; day has ${pool.turns} turns left`,
+  );
 }
 
 /** What this supervisor started, so a hard restart does not orphan browsers. */
