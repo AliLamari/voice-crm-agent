@@ -1064,7 +1064,10 @@
       let heardTimer = 0;
       function showHeard() {
         heardTimer = 0;
-        if (heardBubble || !transcribing) return;
+        // Shown from the speech detector, which knows nothing about "transcribing"
+        // — that flag only turns on when the clip is uploaded. Checking it here
+        // was the bug that kept the dots waiting for the end of the sentence.
+        if (heardBubble) return;
         heardBubble = document.createElement("div");
         heardBubble.className = "typing you";
         heardBubble.innerHTML = "<i></i><i></i><i></i>";
