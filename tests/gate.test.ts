@@ -203,6 +203,9 @@ describe("isSaveOrder", () => {
     ["покажи, что получилось", false],
     ["не сохраняй", false],
     ["нет, сохрани", false],
+    // A change and a save in one sentence is one instruction, not a correction.
+    ["измени телефон на +499876543210 и сохрани", true],
+    ["change the phone and save", true],
     ["отмени", false],
   ])("%s → %s", (text, expected) => {
     expect(isSaveOrder(text)).toBe(expected);

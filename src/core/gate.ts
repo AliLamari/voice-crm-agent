@@ -45,7 +45,7 @@ const SAVE_ORDER = new Set([
 export const isSaveOrder = (text: string): boolean => {
   const tokens = words(text);
   if (!tokens.some((token) => SAVE_ORDER.has(token))) return false;
-  return !tokens.some((token) => BLOCKING.has(token) || token.startsWith("отмен"));
+  return !tokens.some((token) => CANCELS.has(token) || token.startsWith("отмен"));
 };
 
 /** "go ahead", "do it", "save it": the first words still read as approval. */
@@ -62,6 +62,17 @@ const BLOCKING = new Set([
   "nie", "ale", "zmien", "poczekaj", "anuluj",
   "не", "нет", "но", "измени", "поменяй", "подожди", "отмен", "стоп",
 ]);
+
+/**
+ * Edit verbs are not negations. "Измени телефон и сохрани" changes a field and
+ * orders the save in one sentence; treating "change" as a refusal here made the
+ * agent ask for a yes the visitor had already given, twice.
+ */
+const EDIT_VERB = new Set(["change", "andern", "cambia", "corrige", "wijzig", "zmien", "измени", "поменяй"]);
+
+/** Words that cancel an order to save: anything but an edit. */
+const CANCELS = new Set([...BLOCKING].filter((word) => !EDIT_VERB.has(word)));
+
 
 const words = (text: string): string[] =>
   text
