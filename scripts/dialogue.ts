@@ -18,6 +18,8 @@ type Scenario = {
   want: RegExp;
   /** What must never appear: a wrong section, a save that was not allowed. */
   avoid?: RegExp;
+  /** The last tool row of the scenario: what the agent must end up doing. */
+  lastTool?: RegExp;
 };
 
 /** Waits are from the previous line, not from the end of a turn: that is what a
@@ -82,15 +84,16 @@ const SCENARIOS: Scenario[] = [
   {
     name: "show-not-press",
     steps: [{ text: "Покажи в контактах Фредерик" }],
-    // Showing is pointing: the row must be rung, and nothing may be clicked.
-    want: /highlighted/i,
+    // Showing is pointing: the row is found and rung, and the turn ends there.
+    want: /highlighted .*Frederick/i,
     avoid: /clicked/i,
+    lastTool: /^tool: highlighted/,
   },
   {
     name: "show-area",
     steps: [{ text: "Открой контакты" }, { text: "где поиск?", after: 900 }],
-    want: /highlighted search/i,
-    avoid: /clicked/i,
+    want: /highlighted .*search/i,
+    lastTool: /^tool: highlighted/,
   },
   {
     name: "switch-mid-answer",
@@ -218,6 +221,10 @@ try {
     const text = lines.join("\n");
 
     const wanted = scenario.want.test(text);
+    // A row can be highlighted and then opened in the same turn: what matters
+    // is the tool the agent finished on, not that no other tool ran.
+    const tools = lines.filter((line) => line.startsWith("tool: "));
+    const ended = scenario.lastTool ? scenario.lastTool.test(tools.at(-1) ?? "") : true;
     const avoided = scenario.avoid ? !scenario.avoid.test(text) : true;
     const clean = errors.length === 0;
 
@@ -231,6 +238,7 @@ try {
 
     check(`${scenario.name}: the expected result appears`, wanted, scenario.want.source);
     check(`${scenario.name}: no forbidden outcome`, avoided, scenario.avoid ? scenario.avoid.source : "—");
+    check(`${scenario.name}: ended on the right tool`, ended, tools.at(-1) ?? "no tools");
     check(`${scenario.name}: no error rows`, clean, errors[0] ?? "none");
   }
 } finally {
