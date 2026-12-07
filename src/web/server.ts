@@ -511,6 +511,8 @@ let turnBusy = false;
 let turnClaim = false;
 /** How the line being answered arrived: a typed line is never "inaudible". */
 let currentLineVia: "speech" | "text" = "text";
+/** The line being answered carried an explicit save order ("и сохрани"). */
+let currentLineOrdersSave = false;
 /**
  * Lines the visitor said while a turn was running, in the order they were said.
  * A turn folds them in at its next step boundary; anything it could not reach
@@ -754,11 +756,18 @@ async function pressSave(actionId: string): Promise<ToolOutcome> {
   const inPlace =
     (await page.locator(".modal:visible").count()) === 0 && !/\/(?:create|view)(?:\/|$)/.test(page.url());
   if (!gate.canSave() && !inPlace) {
-    return {
-      ok: false,
-      content: "refused: the user has not confirmed this exact draft. Ask for an explicit yes.",
-      log: "save refused: no confirmation for this revision",
-    };
+    // "Измени телефон и сохрани" is one instruction: the order is the yes, and
+    // typing the new value must not cancel it — a confirmation is tied to a
+    // revision, and every field typed starts a new one. Asking again here is
+    // exactly the "but I said save" the visitor complained about.
+    if (currentLineOrdersSave) gate.confirm();
+    if (!gate.canSave()) {
+      return {
+        ok: false,
+        content: "refused: the user has not confirmed this exact draft. Ask for an explicit yes.",
+        log: "save refused: no confirmation for this revision",
+      };
+    }
   }
   // An edit form keeps the record's `/view/` route; a create form sits on
   // `/create`. That is enough to tell a saved edit from a new record.
@@ -1210,6 +1219,7 @@ async function handleUserTurn(
   via: "speech" | "text" = "text",
 ): Promise<void> {
   currentLineVia = via;
+  currentLineOrdersSave = isSaveOrder(text.trim());
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   if (sessionState !== "live") return tell(ws, notice("notRunning"));
