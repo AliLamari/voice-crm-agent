@@ -80,6 +80,19 @@ const SCENARIOS: Scenario[] = [
     want: /Frederick|Фредерик/i,
   },
   {
+    name: "show-not-press",
+    steps: [{ text: "Покажи в контактах Фредерик" }],
+    // Showing is pointing: the row must be rung, and nothing may be clicked.
+    want: /highlighted/i,
+    avoid: /clicked/i,
+  },
+  {
+    name: "show-area",
+    steps: [{ text: "Открой контакты" }, { text: "где поиск?", after: 900 }],
+    want: /highlighted search/i,
+    avoid: /clicked/i,
+  },
+  {
     name: "switch-mid-answer",
     steps: [
       { text: "Что есть на главной странице?" },
@@ -140,6 +153,9 @@ const only = arg("--only");
 // playback to finish: with TTS on, every scenario stalls for the length of the
 // line. The gate is about turns and tools, so it runs the demo muted.
 process.env.VOICE_TTS = process.env.VOICE_TTS ?? "off";
+// The supervisor runs with the pointer on, and `highlight` is refused without
+// it: a gate that turns it off would test a build nobody sees.
+process.env.CRM_POINTER = process.env.CRM_POINTER ?? "1";
 
 const viewer = await startViewer({ port: 4178, profile: ".browser-profile-dialogue" });
 const results: { name: string; ok: boolean; detail: string }[] = [];

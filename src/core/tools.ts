@@ -142,7 +142,7 @@ export const TOOL_SCHEMA = [
     function: {
       name: "highlight",
       description:
-        "Point at something on screen without touching it: ring it for a few seconds. Use it when the visitor asks where something is or when the answer is about an area of the page, then say it in one sentence. The target is a handle from the last readPage (f1, a2, r3), an area word (list, form, record, toolbar, menu, search, folders, dashboard) or a section name from the menu.",
+        "Point at something on screen without touching it: ring it for a few seconds. Use it when the visitor asks where something is, asks to see it, or when the answer is about an area of the page, then say it in one sentence. Showing never presses: do not click, open or search in place of it, and after searchList ring the row it found. The target is a handle from the last readPage (f1, a2, r3), an area word (list, form, record, toolbar, menu, search, folders, dashboard) or a section name from the menu.",
       parameters: {
         type: "object",
         properties: {

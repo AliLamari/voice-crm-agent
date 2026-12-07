@@ -412,7 +412,13 @@ the pause ends and never repeats twice.
 | `remove()` | Remove the record that is open — only after a yes for that exact record; then prove it left the list | built |
 | `searchList(query)` | Type into the list's own filter and read what matches; a plain word is retried as `*word*`, because the app's filter matches from the start of the value; empty clears it | built |
 | `lookupSection(name)` | What a section is for, from the site map | built |
-| `highlight(target)` | Ring a handle or a menu item for ~6 s and hold it there: the answer to "where is X?". Refuses a target that is not on screen | built |
+| `highlight(target)` | Ring a handle, a row or a menu item for ~6 s and hold it there: the answer to "where is X?" or "show me X". Refuses a target that is not on screen | built |
+
+**Show means point, never press.** "Show me X", "is there a button for X?",
+"where is X?" are all `highlight`: the agent rings the thing and answers in one
+sentence, and it never opens, clicks or searches in place of pointing. When the
+thing is a row that is not on screen yet, it searches first and rings the row it
+found — a search without a highlight answers only half the question.
 
 Each tool validates arguments, has a timeout, and returns a typed result:
 `{ ok: true, value }` or `{ ok: false, code, message }`. Typing into a form

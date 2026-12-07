@@ -61,6 +61,13 @@ is blocked by the site itself.
 - Input returns through `page.mouse` / `page.keyboard`, serialized in a chain:
   `pointerdown` and `pointerup` arrive in the same tick, and an unawaited pair
   reaches the page as up-before-down — a click that never happens.
+- **Leaving the picture is an input too.** Coordinates from the visitor's
+  canvas are clamped to the viewport, so the last move still lands on whatever
+  sits at the edge and the CRM keeps its hover frame forever. The page therefore
+  sends `{type:"mouse", action:"leave"}` on `pointerleave`, `pointerout` with no
+  `relatedTarget`, window `blur` and a hidden tab; the server calls the frame
+  layer's own clear. The green hand fades after four quiet seconds and comes
+  back on the next move, ring or wave.
 - Agent cursor targets come from `boundingBox()` of `[data-name=...]` and are
   drawn in our own SVG overlay. The CRM's DOM is touched only to turn off the
   browser's elastic edge: one `<style>` element plus `data-no-elastic-x/-y`
