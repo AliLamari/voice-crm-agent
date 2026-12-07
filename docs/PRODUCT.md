@@ -48,6 +48,9 @@ lists and 58 create forms on EspoCRM 10.1.5, in about six minutes.
 Read from the real DOM at the moment of the question or action: current section,
 how many records the list shows, which values the form holds, which buttons are
 present, what the CRM itself just said (validation error, duplicate prompt).
+A mailbox is folders as well as messages: `Inbox`, `Sent`, `Drafts` and the rest
+are actions, so "open the drafts" is a click and never a search — the search box
+filters messages inside the folder that is open.
 
 ### 3.3 What it is not
 

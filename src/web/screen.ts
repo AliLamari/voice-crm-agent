@@ -221,6 +221,23 @@ export async function readScreen(page: Page): Promise<Screen> {
       const board = Number(text(document.querySelector(".total-count")));
       const total = Number.isFinite(shown) ? shown : Number.isFinite(board) && board > 0 ? board : empty ? 0 : NaN;
 
+      // A read-only cell's text without its buttons: an email's "To" carried
+      // "Create ContactCreate LeadAdd to Contact…" glued in front of the address.
+      const valueOf = (root: Element | null): string => {
+        if (!root) return "";
+        const walk = (node: Node): string => {
+          if (node.nodeType === 3) return node.textContent ?? "";
+          if (node.nodeType !== 1) return "";
+          const element = node as Element;
+          if (element.matches("button, .btn")) return "";
+          // A closed dropdown of quick actions ("Create Contact", "Add to Lead")
+          // is not part of the value; only what the page renders is.
+          if (element !== root && element.getClientRects().length === 0) return "";
+          return [...element.childNodes].map(walk).join(" ");
+        };
+        return walk(root).replace(/\s+/g, " ").trim();
+      };
+
       const labelOf = (cell: Element, fallback: string): string => {
         const named = cell.querySelector("label");
         const label = (named ? text(named) : fallback).replace(/\s*\*$/, "");
@@ -363,7 +380,7 @@ export async function readScreen(page: Page): Promise<Screen> {
             cell: cellName,
             label,
             type: "readonly",
-            value: text(box).slice(0, 140),
+            value: valueOf(box).slice(0, 140),
             required,
             editable: false,
           });
@@ -471,6 +488,13 @@ export async function readScreen(page: Page): Promise<Screen> {
         addAction(element, "page");
       }
       for (const element of document.querySelectorAll(".record .detail-button-container [data-action]")) addAction(element, "record");
+      // A mailbox is a sidebar of folders, not a list. Without these the Emails
+      // section read as an empty page with one Compose button, so "open the
+      // drafts" was impossible even though the folder was one click away. The
+      // count badges ("2") are links too, and they are not folders.
+      for (const element of document.querySelectorAll('.folders-container a[data-action="selectFolder"]:not(.count)')) {
+        addAction(element, "page", "folder");
+      }
       // A long list shows one page and offers "Show more" at its foot. Without
       // this the model saw 8 of 27 rows and said the rest were not visible.
       for (const element of list ? [...list.querySelectorAll("[data-action]")] : []) {
