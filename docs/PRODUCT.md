@@ -282,6 +282,10 @@ is our own.
 - A date and a time are one value: "08.12.2026 12:00" fills both controls of the
   field, the calendar closes behind it, and the end of a range is set after its
   start. The duration is the app's own arithmetic, never typed by the agent.
+  A date the app keeps in its own widget (Birthday, a date-time control) is typed
+  key by key: a value set in one go is thrown away when the field is left, and
+  the agent must never tell the visitor the app will not take a date it never
+  actually entered.
 - "Open Calendar" from a form with unsaved edits leaves the form: the app's own
   "are you sure you want to leave?" is answered by the request that asked to go
   there, and the agent says the draft was not saved. Nothing is saved on the way

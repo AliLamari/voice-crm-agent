@@ -407,6 +407,16 @@ record") is acted on 1.5 s after it is said, a correction ("no, contacts
 instead") 2.4 s, two quick clips 2.6 s. Before this, a line waited for the whole
 turn to finish — 10 s and an extra turn, and the stale answer was spoken first.
 
+**Espo's own date controls are typed, not filled.** A birthday or a date-time
+control keeps its state in the widget (`autocomplete="espo-…"`), not in the
+input: `fill("23.03.1985")` looks right until the field is left, and then the
+widget writes its empty state back. Measured on the contact's Birthday: `fill`
+left `""` every time, and the agent told the visitor three times that the app
+would not take a date. Those fields are now typed key by key (`typeThroughMask`);
+a field that holds the value keeps the fast `fill`. Measured after the fix:
+`typeInto("f13", "23.03.1985")` → `value: "23.03.1985"`, and `readPage` reads it
+back.
+
 **Two clips, one recognizer.** A line spoken while the previous clip was still
 being transcribed used to be refused — "say it again in a moment" — so a viewer
 who carried on talking lost the words, and the line never reached the turn queue
