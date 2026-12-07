@@ -94,12 +94,6 @@ export const config = {
     baseUrl: text("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
     /** Eleven Flash: the low-latency conversational model, $40 per 1M characters. */
     model: text("VOICE_TTS_MODEL", "elevenlabs/eleven-flash-v2.5"),
-    /**
-     * Paid characters per day, persisted: 60k is roughly $2.4 with the cache on
-     * top. A process-lifetime cap ran out on a long-lived server and then stayed
-     * silent forever; a daily one resets without a restart.
-     */
-    dailyChars: count("VOICE_DAILY_CHARS", 60_000, 1),
     /** STT: same key; a transcribed utterance is one request. */
     sttModel: text("VOICE_STT_MODEL", "openai/gpt-4o-mini-transcribe"),
     sttLanguage: text("VOICE_STT_LANGUAGE", "en"),
@@ -109,19 +103,15 @@ export const config = {
      * names transcribe correctly without it (measured: "Джон Миллер" survives).
      */
     sttPrompt: text("VOICE_STT_PROMPT", ""),
-    /** Utterances per process; each is ~$0.0005 at this model's price. */
-    sttTurns: count("VOICE_STT_TURNS", 300, 1),
     /** The model that chooses tools. Haiku was the one that followed the flow at ~1 s per call; gpt-5-nano needed reasoning, and with reasoning off it misread names. */
     agentModel: text("VOICE_AGENT_MODEL", "anthropic/claude-haiku-5.5"),
     /** Writes the three next-line chips after a turn; same model, tiny prompt. */
     suggestModel: text("VOICE_SUGGEST_MODEL", "anthropic/claude-haiku-5.5"),
     /**
-     * Wallet guards: a minute window across every viewer and a daily count that
-     * survives restarts (the daily count is the supervisor's pool, handed to
-     * each engine as a grant). Sized for a curious visitor, not for a script — a
-     * curious one hits a low cap in a minute and reads it as a broken demo —
-     * while staying loose enough that two people talking at once do not lock
-     * each other out.
+     * One unit for the whole budget: a turn. Speech in and speech out are free
+     * inside an allowed turn — a separate character wallet and a per-process
+     * transcription cap only made three ways to break the demo at once. The day
+     * pool still exists as a spam ceiling; the minute window guards a burst.
      */
     turnsPerMinute: count("VOICE_TURNS_PER_MINUTE", 40, 1),
     dailyTurns: count("VOICE_DAILY_TURNS", 600, 1),

@@ -280,9 +280,6 @@ async function speak(text: string): Promise<void> {
   const { apiKey, baseUrl, model } = config.voice;
   if (!apiKey) return silentOnce("speech is off: OPENROUTER_API_KEY is not set", "speechOff");
   if (!clients.size) return; // nobody to hear it; do not spend on it
-  // The characters are charged per day, so a long-lived server recovers at
-  // midnight instead of going quiet for good.
-  if (dailyChars.left < text.length) return silentOnce("speech budget for today is used up", "voiceBudget");
 
   const started = Date.now();
   let result;
@@ -295,11 +292,7 @@ async function speak(text: string): Promise<void> {
     await sleep(600);
     return;
   }
-  // A cache hit costs nothing, so the budget only pays for real requests.
-  if (!result.cached) {
-    dailyChars.take(dayKey(), text.length);
-    saveUsage();
-  }
+  // A cache hit costs nothing; the day is charged in turns, not characters.
   const synthMs = Date.now() - started;
 
   speech.id += 1;
@@ -319,9 +312,10 @@ async function speak(text: string): Promise<void> {
   );
 }
 
-// Speech in. One utterance at a time, a hard cap on how many are transcribed,
-// and the transcript goes into the same chat the typed line writes to.
-const stt = { turns: config.voice.sttTurns, warned: false };
+// Speech in. One utterance at a time, and the transcript goes into the same chat
+// the typed line writes to. Transcription has no cap of its own: it is part of a
+// turn, and turns are the only thing the wallet counts.
+const stt = { warned: false };
 /** Below this a rejected line is a knock or a stray syllable: dropped in silence. */
 const UNHEARD_MS = 700;
 
@@ -348,7 +342,6 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
   const { apiKey } = config.voice;
   if (!config.voice.stt) return noteInput(ws, "sttOff", "speech recognition is off: VOICE_STT=off");
   if (!apiKey) return noteInput(ws, "agentOff", "agent off: OPENROUTER_API_KEY is not set");
-  if (stt.turns <= 0) return noteInput(ws, "sttBudget", "speech input budget for this process is used up");
   // The day's wallet covers transcription too: a fresh process used to hand out
   // 300 more requests no matter what the day had already spent.
   if (!daily.allow(dayKey())) return noteInput(ws, "sttBudget", "the day's wallet is spent: no speech input");
@@ -424,9 +417,7 @@ async function transcribeUtterance(ws: Bun.ServerWebSocket<unknown>, message: Ut
         rescued = true;
       }
     }
-    stt.turns -= 1;
-    daily.take(dayKey());
-    saveUsage();
+    // The turn that follows is what the day pays for, not the clip.
 
     // How long the visitor held the floor, measured by the page.
     const saidMs = typeof message.ms === "number" ? message.ms : 0;
@@ -535,7 +526,6 @@ const llm: Llm | null = config.voice.apiKey
 const budget = new TurnWindow(config.voice.turnsPerMinute);
 const lease = new DriverLease(120_000);
 const daily = new DailyCounter(config.voice.dailyTurns);
-const dailyChars = new DailyCounter(config.voice.dailyChars);
 // One file per demo instance when the supervisor runs several: a shared file
 // would have five processes overwriting each other's counters.
 const USAGE_FILE = process.env.VOICE_USAGE_FILE ?? ".data/usage.json";
@@ -550,17 +540,16 @@ async function loadUsage(): Promise<void> {
   const file = Bun.file(USAGE_FILE);
   if (!(await file.exists())) return;
   const saved = (await file.json().catch(() => null)) as
-    | { turns?: { day?: string; used?: number }; chars?: { day?: string; used?: number }; day?: string; used?: number }
+    | { turns?: { day?: string; used?: number }; day?: string; used?: number }
     | null;
-  // The first version wrote a bare {day, used}: those are turns.
+  // The first version wrote a bare {day, used}: those are turns. A file that
+  // still carries a character counter is read for its turns and nothing else.
   const turns = saved?.turns ?? saved;
-  const chars = saved?.chars;
   if (turns?.day && typeof turns.used === "number") daily.restore(turns.day, turns.used, dayKey());
-  if (chars?.day && typeof chars.used === "number") dailyChars.restore(chars.day, chars.used, dayKey());
 }
 
 const saveUsage = () => {
-  const state = { turns: daily.serialize(), chars: dailyChars.serialize() };
+  const state = { turns: daily.serialize() };
   void Bun.write(USAGE_FILE, JSON.stringify(state)).catch(() => {});
 };
 

@@ -118,7 +118,6 @@ function nextPort(): number {
 
 /** The shared wallet, split fairly: no single visitor can spend the whole day. */
 const perDemoTurns = splitBudget(config.voice.dailyTurns, MAX_SESSIONS);
-const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS);
 
 /**
  * The day's wallet itself: the ceiling is per demo, but the ledger is the
@@ -128,7 +127,7 @@ const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS);
  */
 const POOL_FILE = ".data/voice-pool.json";
 const todayKey = (now = Date.now()): string => new Date(now).toISOString().slice(0, 10);
-const pool: Pool = { turns: config.voice.dailyTurns, chars: config.voice.dailyChars };
+const pool: Pool = { turns: config.voice.dailyTurns };
 let poolDay = todayKey();
 
 function savePool(): void {
@@ -137,12 +136,12 @@ function savePool(): void {
 
 /** Loads today's remaining budget; a stored day that is over starts a new one. */
 async function loadPool(): Promise<void> {
+  // A pool file from the character era still has a `chars` field: ignored.
   const saved = (await Bun.file(POOL_FILE)
     .json()
-    .catch(() => null)) as { day?: string; turns?: number; chars?: number } | null;
-  if (saved?.day === poolDay && Number.isFinite(saved.turns) && Number.isFinite(saved.chars)) {
+    .catch(() => null)) as { day?: string; turns?: number } | null;
+  if (saved?.day === poolDay && Number.isFinite(saved.turns)) {
     pool.turns = Math.max(0, Math.floor(saved.turns!));
-    pool.chars = Math.max(0, Math.floor(saved.chars!));
   }
 }
 
@@ -152,19 +151,16 @@ function rollPool(): void {
   if (day === poolDay) return;
   poolDay = day;
   pool.turns = config.voice.dailyTurns;
-  pool.chars = config.voice.dailyChars;
 }
 
 /** One engine's spend, as the engine itself recorded it. */
 async function usedOf(port: number, day: string): Promise<Share> {
   const saved = (await Bun.file(`.data/usage-${port}.json`)
     .json()
-    .catch(() => null)) as
-    | { turns?: { day?: string; used?: number }; chars?: { day?: string; used?: number } }
-    | null;
+    .catch(() => null)) as { turns?: { day?: string; used?: number } } | null;
   const used = (part: { day?: string; used?: number } | undefined): number =>
     part?.day === day && Number.isFinite(part.used) ? Math.max(0, Math.floor(part.used!)) : 0;
-  return { turns: used(saved?.turns), chars: used(saved?.chars) };
+  return { turns: used(saved?.turns) };
 }
 
 /** Hands the unused part of a grant back to the day, once per engine. */
@@ -177,7 +173,7 @@ async function giveBack(child: Child): Promise<void> {
   const returned = refund(pool, child.share, await usedOf(child.port, child.grantDay));
   savePool();
   console.log(
-    `demo ${short(child.id)} returned ${returned.turns} turns, ${returned.chars} chars; day has ${pool.turns} turns left`,
+    `demo ${short(child.id)} returned ${returned.turns} turns; day has ${pool.turns} turns left`,
   );
 }
 
@@ -236,7 +232,7 @@ async function spawn(id: string): Promise<Child | null> {
     const token = crypto.randomUUID();
     const started = Date.now();
     rollPool();
-    const share = grant(pool, { turns: perDemoTurns, chars: perDemoChars });
+    const share = grant(pool, { turns: perDemoTurns });
     savePool();
     // The engine keeps its own spend in this file and reads it at boot. A port
     // carries its profile across recycles, so the ledger is reset here: the
@@ -244,7 +240,7 @@ async function spawn(id: string): Promise<Child | null> {
     // ago. Without this a recycled slot started already out of budget.
     void Bun.write(
       `.data/usage-${port}.json`,
-      JSON.stringify({ turns: { day: poolDay, used: 0 }, chars: { day: poolDay, used: 0 } }),
+      JSON.stringify({ turns: { day: poolDay, used: 0 } }),
     );
     const proc = Bun.spawn(["bun", "run", SERVER], {
       cwd: `${import.meta.dir}/../..`,
@@ -260,7 +256,6 @@ async function spawn(id: string): Promise<Child | null> {
         // timings sets CRM_POINTER=0 before starting this supervisor.
         CRM_POINTER: process.env.CRM_POINTER ?? "1",
         VOICE_DAILY_TURNS: String(share.turns),
-        VOICE_DAILY_CHARS: String(share.chars),
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -677,9 +672,7 @@ console.log(
   `supervisor up on http://127.0.0.1:${PORT}: one demo per visitor, up to ${MAX_SESSIONS}, idle ${IDLE_MINUTES} min`,
 );
 console.log(
-  `wallet: ${config.voice.dailyTurns} turns → ${perDemoTurns} per demo, ` +
-    `${config.voice.dailyChars} chars → ${perDemoChars} per demo; ` +
-    `today left ${pool.turns} turns, ${pool.chars} chars`,
+  `wallet: ${config.voice.dailyTurns} turns → ${perDemoTurns} per demo; today left ${pool.turns} turns`,
 );
 
 const shutdown = async () => {

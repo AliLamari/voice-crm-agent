@@ -16,42 +16,42 @@ import {
 } from "../src/web/pool";
 
 describe("grant and refund", () => {
-  const perDemo = { turns: 120, chars: 12_000 };
+  const perDemo = { turns: 120 };
 
   test("a demo takes its share out of the day", () => {
-    const pool = { turns: 600, chars: 60_000 };
+    const pool = { turns: 600 };
     expect(grant(pool, perDemo)).toEqual(perDemo);
-    expect(pool).toEqual({ turns: 480, chars: 48_000 });
+    expect(pool).toEqual({ turns: 480 });
   });
 
   test("a nearly empty day gives what is left, not a full share", () => {
-    const pool = { turns: 7, chars: 30 };
-    expect(grant(pool, perDemo)).toEqual({ turns: 7, chars: 30 });
-    expect(pool).toEqual({ turns: 0, chars: 0 });
+    const pool = { turns: 7 };
+    expect(grant(pool, perDemo)).toEqual({ turns: 7 });
+    expect(pool).toEqual({ turns: 0 });
   });
 
   test("a spent day grants nothing", () => {
-    const pool = { turns: 0, chars: 0 };
-    expect(grant(pool, perDemo)).toEqual({ turns: 0, chars: 0 });
+    const pool = { turns: 0 };
+    expect(grant(pool, perDemo)).toEqual({ turns: 0 });
   });
 
   test("unused turns go back, so the next visit is not punished for this one", () => {
-    const pool = { turns: 480, chars: 48_000 };
-    expect(refund(pool, perDemo, { turns: 5, chars: 400 })).toEqual({ turns: 115, chars: 11_600 });
-    expect(pool).toEqual({ turns: 595, chars: 59_600 });
+    const pool = { turns: 480 };
+    expect(refund(pool, perDemo, { turns: 5 })).toEqual({ turns: 115 });
+    expect(pool).toEqual({ turns: 595 });
   });
 
   test("a demo that spent more than it was granted cannot grow the day", () => {
-    const pool = { turns: 480, chars: 48_000 };
-    expect(refund(pool, perDemo, { turns: 200, chars: 20_000 })).toEqual({ turns: 0, chars: 0 });
-    expect(pool).toEqual({ turns: 480, chars: 48_000 });
+    const pool = { turns: 480 };
+    expect(refund(pool, perDemo, { turns: 200 })).toEqual({ turns: 0 });
+    expect(pool).toEqual({ turns: 480 });
   });
 
   test("grant after refund hands the same turns to the next visitor", () => {
-    const pool = { turns: 600, chars: 60_000 };
+    const pool = { turns: 600 };
     const first = grant(pool, perDemo);
-    refund(pool, first, { turns: 0, chars: 0 });
-    expect(pool).toEqual({ turns: 600, chars: 60_000 });
+    refund(pool, first, { turns: 0 });
+    expect(pool).toEqual({ turns: 600 });
     expect(grant(pool, perDemo)).toEqual(perDemo);
   });
 });

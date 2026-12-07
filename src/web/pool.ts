@@ -17,9 +17,10 @@ export function splitBudget(total: number, demos: number): number {
   return Math.max(1, Math.floor(total / Math.max(1, demos)));
 }
 
-/** What is left of the day's voice budget, in turns and characters. */
-export type Pool = { turns: number; chars: number };
-export type Share = { turns: number; chars: number };
+/** What is left of the day's budget: turns are the only unit. Speech inside an
+ *  allowed turn is free, so there is nothing else to count. */
+export type Pool = { turns: number };
+export type Share = { turns: number };
 
 /**
  * Hands one demo its ceiling and takes it out of the pool. A slot that has
@@ -28,23 +29,15 @@ export type Share = { turns: number; chars: number };
  * the least-spending visitor still gets one.
  */
 export function grant(pool: Pool, perDemo: Share): Share {
-  const share: Share = {
-    turns: Math.min(perDemo.turns, Math.max(0, pool.turns)),
-    chars: Math.min(perDemo.chars, Math.max(0, pool.chars)),
-  };
+  const share: Share = { turns: Math.min(perDemo.turns, Math.max(0, pool.turns)) };
   pool.turns -= share.turns;
-  pool.chars -= share.chars;
   return share;
 }
 
 /** What a demo did not spend goes back, so the next visit gets it instead. */
 export function refund(pool: Pool, share: Share, used: Share): Share {
-  const returned: Share = {
-    turns: Math.max(0, share.turns - Math.max(0, used.turns)),
-    chars: Math.max(0, share.chars - Math.max(0, used.chars)),
-  };
+  const returned: Share = { turns: Math.max(0, share.turns - Math.max(0, used.turns)) };
   pool.turns += returned.turns;
-  pool.chars += returned.chars;
   return returned;
 }
 

@@ -565,10 +565,13 @@ is one process per visitor:
   calls `POST /__end` (a local goodbye: drop the conversation and the draft) and
   then kills the process. Nothing is changed in the CRM — not on End, not on a
   recycle — because it is one shared public demo.
-- **Wallet.** Each engine gets `max(1, floor(total / MAX_SESSIONS))` of the daily
-  turns and characters (`VOICE_DAILY_*` passed by the supervisor) and its own
-  usage file, so five processes cannot overwrite one ledger and one visitor
-  cannot spend the day for everybody. The ceiling is per demo; the **ledger is
+- **Wallet.** One unit: a turn. Recognition and synthesis inside an allowed turn
+  are not counted separately — three wallets that each ended the demo in their
+  own way is what the demo had before, and one of them (300 transcriptions per
+  process) was inherited across visitors because the engine is recycled. Each
+  engine gets `max(1, floor(total / MAX_SESSIONS))` turns (`VOICE_DAILY_TURNS`
+  passed by the supervisor) and its own usage file, so five processes cannot
+  overwrite one ledger and one visitor cannot spend the day for everybody. The ceiling is per demo; the **ledger is
   the supervisor's**: `.data/voice-pool.json` holds what is left of the day, a
   spawn takes `min(share, left)` out of it, and stopping an engine returns
   `share − spent` (read from its own usage file), so a recycled slot is not dead
@@ -675,12 +678,10 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `voice.model` | `elevenlabs/eleven-flash-v2.5` | low-latency conversational TTS, $40/1M chars |
 | `voice.suggestModel` | `anthropic/claude-haiku-5.5` | writes the three next-line chips; one tiny call per turn |
 | language table | 8 rows | `src/web/languages.ts`: code, label, English name, ElevenLabs voice, greeting, three openers, 15 notices |
-| `voice.dailyChars` | 60 000 | paid characters per day (≈$2.4), cache misses only, persisted |
 | `voice.sttModel` | `openai/gpt-4o-mini-transcribe` | one request per utterance, ~$0.003/min |
-| `voice.sttTurns` | 300 | hard cap on transcribed utterances per process |
 | `voice.agentModel` | `anthropic/claude-haiku-5.5` | followed the flow at ~1 s per call; gpt-5-nano needed reasoning and misread names without it |
 | `voice.turnsPerMinute` | 40 | a minute window across all viewers; loose enough for two people talking at once, tight enough to bound a loop |
-| `voice.dailyTurns` | 600 | persisted in `.data/usage.json`, survives restarts (~$1.4/day worst case) |
+| `voice.dailyTurns` | 600 | the day's only unit; persisted in `.data/voice-pool.json`, survives restarts (~$1.4/day worst case) |
 | `MAX_SESSIONS` | 5 | simultaneous demos; each is a process with a browser |
 | `IDLE_MINUTES` | 10 | a demo nobody watches is stopped and its browser freed |
 | `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
