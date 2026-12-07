@@ -258,6 +258,9 @@ is our own.
   the line is sent as soon as the turn's current step finishes.
 - A correction applies only to the named field. It must not restart the whole
   flow or create a second draft.
+- A date and a time are one value: "08.12.2026 12:00" fills both controls of the
+  field, the calendar closes behind it, and the end of a range is set after its
+  start. The duration is the app's own arithmetic, never typed by the agent.
 - An unrelated question is answered from the current section and the map
   without losing the draft.
 - The agent never claims success it has not verified. If verification fails, it

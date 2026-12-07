@@ -551,7 +551,14 @@ Three layers, so the EspoCRM specifics stay readable and the engine stays genera
   settings page, which saves in place — the Save button going and the CRM's own
   "You have not modified the record" for a no-op. `saveResult` reports a
   in-place save as "applied the change" and a no-op as "unchanged", because a
-  save that worked must never be described as a failed record save.
+  save that worked must never be described as a failed record save. A date-time
+  cell is two controls with one value: `type` splits "08.12.2026 12:00" in
+  `datetime.ts` (pure, table-tested), commits the date through the widget
+  (`change` + `update` + `hide` — hiding without the commit writes the old date
+  back, measured), and dismisses the calendar, which otherwise sits over the next
+  control and makes its clicks time out. The second half is read again after the
+  first: Espo re-renders it, so a handle from before the swap waits out the whole
+  timeout.
 - `verify.ts` — reopens the saved URL, reloads so the values come from the CRM,
   and checks that every typed value is shown. Comparison is by value, not by
   field name, because a detail view may merge two fields into one cell.

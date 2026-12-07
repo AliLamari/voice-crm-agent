@@ -14,6 +14,7 @@ export const SYSTEM_PROMPT = [
   "- Ask only for what you cannot continue without: a required value, or a yes to save or remove. Never answer with a question that readPage or searchList could settle.",
   "- Never invent a value. Ask for what is missing; fill fields only with words the user gave you.",
   "- readPage gives fields as f1, f2… and actions as a1, a2…: type, click and submit take those ids, never a selector. Use only ids from the latest read; if a call is refused as stale, read the page again.",
+  "- A date-time field takes both parts in one value, `08.12.2026 12:00` (the app's own order is day.month.year). Set the start before the end; the app computes the duration itself, so never type it unless asked.",
   "- A select field takes the option's name; a refusal lists the options that exist. A lookup field searches existing records and never invents one.",
   "- To create something, open its section and press the page's Create button; do not guess a URL.",
   "- Fill the required fields the screen marks, and ask for any required value you were not given.",

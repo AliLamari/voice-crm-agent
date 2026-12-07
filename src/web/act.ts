@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 
 import { clickWithPointer, highlightTarget, pointAt } from "./crm/pointer";
 import { searchList } from "./crm/search";
+import { splitDateTime, timeNameOf, type DateTimeParts } from "./datetime";
 import { matchOption, normalizeOption } from "./options";
 import { recordName } from "./screen";
 import { lastHandles, readScreen, type HandleIdentity, type Screen, type ScreenAction, type ScreenField } from "./screen";
@@ -64,6 +65,134 @@ async function resolve(
   return { ok: true, screen, field, action, row };
 }
 
+/**
+ * Espo leaves its calendar open after a typed date, and the popup swallows the
+ * next control: clicking Duration timed out for 10 s under it (measured). Blur
+ * does nothing and Escape reverts the typed date, so the popup is dismissed the
+ * way a person dismisses it — a click on empty space inside the field's own cell.
+ */
+async function closePickers(page: Page, cell: string): Promise<void> {
+  // A typed date has to reach the widget before the calendar is hidden. `fill`
+  // only fires `input`; `hide()` alone therefore writes the calendar's own date
+  // back (measured: 08.12 typed, 07.12 after closing), and a click outside does
+  // the same. Commit the value, sync the widget, then hide it — after that no
+  // popup is left over the next control, where it swallowed clicks for 10 s.
+  const dismissed = await page
+    .evaluate(() => {
+      const input = document.activeElement as HTMLInputElement | null;
+      if (!input || input.tagName !== "INPUT") return false;
+      const inputKind = input.classList.contains("time-part")
+        ? "time"
+        : /^espo-date/.test(input.getAttribute("autocomplete") ?? "")
+          ? "date"
+          : "";
+      if (!inputKind) return false;
+
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      type Widget = Record<string, (arg?: unknown) => unknown> & { datepicker?: unknown; timepicker?: unknown };
+      const view = window as unknown as { $?: (target: Element) => Widget };
+      if (typeof view.$ !== "function") return false;
+      const widget = view.$(input);
+      if (inputKind === "date" && typeof widget.datepicker === "function") {
+        widget.datepicker("update", input.value);
+        widget.datepicker("hide");
+      }
+      if (inputKind === "time" && typeof widget.timepicker === "function") {
+        widget.timepicker("setTime", input.value);
+        widget.timepicker("hide");
+      }
+      return true;
+    })
+    .catch(() => false);
+  if (dismissed) {
+    await page.waitForTimeout(80);
+    return;
+  }
+
+  // A field without a widget of its own: nothing to close.
+  const open = await page
+    .evaluate(() =>
+      [...document.querySelectorAll(".datepicker, .ui-timepicker")].some(
+        (node) => (node as HTMLElement).getBoundingClientRect().width > 0,
+      ),
+    )
+    .catch(() => false);
+  if (!open) return;
+
+  // No jQuery on the page: dismiss it the way a person does, on empty space
+  // inside the field's own cell.
+  const spot = await page
+    .evaluate((name) => {
+      const host = document.querySelector(`.cell[data-name="${name}"]`) as HTMLElement | null;
+      const rect = host?.getBoundingClientRect();
+      return rect ? { x: Math.round(rect.right - 4), y: Math.round(rect.top + 4) } : null;
+    }, cell)
+    .catch(() => null);
+  if (spot) await page.mouse.click(spot.x, spot.y).catch(() => {});
+  await page.waitForTimeout(120);
+}
+
+/**
+ * Fills one date or time control by its name, re-reading the page when the
+ * widget swaps the element underneath us: setting the date re-renders the time
+ * control (Espo recomputes the range), and a handle from before that swap waits
+ * out the whole timeout. Two passes, the second only after a fresh read.
+ */
+async function fillControl(page: Page, name: string, value: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const screen = await readScreen(page);
+    const field = screen.fields.find((candidate) => candidate.name === name);
+    if (!field) return false;
+    const target = marker(page, field.id);
+    if ((await target.count()) !== 1) continue;
+    try {
+      await pointAt(page, target);
+      await target.fill(value, { timeout: attempt === 0 ? 1_500 : 10_000 });
+      await closePickers(page, field.cell);
+      return true;
+    } catch {
+      // The control was re-rendered mid-fill; the next pass takes the new one,
+      // after the repaint it is waiting for.
+      await page.waitForTimeout(150);
+    }
+  }
+  return false;
+}
+
+/** Sets a date and its time as one value, and leaves no calendar open behind. */
+async function fillDateTime(
+  page: Page,
+  dateField: ScreenField,
+  timeField: ScreenField,
+  parts: DateTimeParts,
+): Promise<ActResult<{ field: string; value: string; onForm: boolean }>> {
+  const date = marker(page, dateField.id);
+  if ((await date.count()) !== 1) {
+    return failure("stale", `"${dateField.label}" is no longer on screen; read the screen again`);
+  }
+
+  if (!(await fillControl(page, dateField.name, parts.date))) {
+    return failure("page-error", `"${dateField.label}" could not be typed into`);
+  }
+  if (parts.time && !(await fillControl(page, timeField.name, parts.time))) {
+    return failure("page-error", `"${timeField.label}" could not be typed into`);
+  }
+
+  // The CRM may move the end of a range to keep it after the start; what it
+  // holds is the only honest answer, and the model reads it from here.
+  const after = await readScreen(page);
+  const heldDate = after.fields.find((candidate) => candidate.name === dateField.name);
+  const heldTime = after.fields.find((candidate) => candidate.name === timeField.name);
+  return {
+    ok: true,
+    value: {
+      field: dateField.name,
+      value: `${heldDate?.value ?? ""} ${heldTime?.value ?? ""}`.trim(),
+      onForm: after.kind === "form",
+    },
+  };
+}
+
 /** Writes one value into the field behind a handle and returns what it holds. */
 export async function typeInto(
   page: Page,
@@ -76,6 +205,17 @@ export async function typeInto(
     const { screen, field } = resolved;
     if (!field) return failure("not-found", `${fieldId} is an action, not a field`);
     if (!field.editable) return failure("not-editable", `"${field.label}" cannot be typed into`);
+
+    // "08.12.2026 12:00" on either half of a date-time cell fills both controls:
+    // one sentence in, one action out, and no half-set end date.
+    const pair = splitDateTime(value);
+    if (pair) {
+      const dateField = field.name.endsWith("-time")
+        ? screen.fields.find((candidate) => candidate.name === field.name.slice(0, -5))
+        : field;
+      const timeField = dateField ? screen.fields.find((candidate) => candidate.name === timeNameOf(dateField.name)) : undefined;
+      if (dateField && timeField) return fillDateTime(page, dateField, timeField, pair);
+    }
 
     const target = marker(page, fieldId);
     if ((await target.count()) !== 1) {
@@ -278,6 +418,7 @@ export async function typeInto(
     } else {
       await pointAt(page, target);
       await target.fill(value, { timeout: 10_000 });
+      await closePickers(page, field.cell);
     }
 
     // The input decides what it holds: a lookup may rewrite what was typed, and
