@@ -529,7 +529,12 @@ Three layers, so the EspoCRM specifics stay readable and the engine stays genera
   hub's links (`.admin-content-section a[href^="#"]`) are actions like any other,
   with `role: "tab"` for the former; without them Preferences and Administration
   were pages the agent could see but not enter. The site hints — `data-name`,
-  `.field`, `data-action`, selectize — live in that one `evaluate`. A row is
+  `.field`, `data-action`, selectize — live in that one `evaluate`. The mailbox
+  sidebar (`.folders-container a[data-action="selectFolder"]`) is actions with
+  `role: "folder"`, because an Emails section without its folders reads as an
+  empty page: the section opens with "No Data" until a folder is chosen. A
+  read-only value is read with its buttons and closed dropdowns filtered out, so
+  an email's "To" is the address, not "Create ContactCreate Lead…". A row is
   only a row when it carries a visible link to a record: the job queue and the
   extensions list have none (their only `/view/` anchor is the zero-size "View"
   entry in the row's dropdown), and in a kanban board the card's dropdown link
@@ -801,9 +806,15 @@ is one process per visitor:
 - **Wallet.** Each engine gets `max(1, floor(total / MAX_SESSIONS))` of the daily
   turns and characters (`VOICE_DAILY_*` passed by the supervisor) and its own
   usage file, so five processes cannot overwrite one ledger and one visitor
-  cannot spend the day for everybody. The shares can never add up to more than
-  the day; the supervisor prints them at boot. The split is a ceiling per demo,
-  not a shared counter.
+  cannot spend the day for everybody. The ceiling is per demo; the **ledger is
+  the supervisor's**: `.data/voice-pool.json` holds what is left of the day, a
+  spawn takes `min(share, left)` out of it, and stopping an engine returns
+  `share − spent` (read from its own usage file), so a recycled slot is not dead
+  for the rest of the day. The per-port usage file is reset at spawn, because
+  the grant — not the port's history — is what that demo may spend. A demo that
+  outlives its UTC day returns nothing: its grant came from a wallet that no
+  longer exists. The supervisor prints both the share and what the day has left
+  at boot.
 - **Cost.** One Chromium per *active* demo — a visitor who never presses Start
   still gets a warm engine (the socket opens on page load) but nothing is shared.
   Measured cold start: engine ready in ~0.6 s, app shell in ~2.5 s on this

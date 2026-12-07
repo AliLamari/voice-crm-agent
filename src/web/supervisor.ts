@@ -1,5 +1,17 @@
 import { config } from "./config";
-import { fits, pickEngine, recycle, splitBudget, type ChoiceLimits, type EngineFacts, type Health } from "./pool";
+import {
+  fits,
+  grant,
+  pickEngine,
+  recycle,
+  refund,
+  splitBudget,
+  type ChoiceLimits,
+  type EngineFacts,
+  type Health,
+  type Pool,
+  type Share,
+} from "./pool";
 import { indexHtml } from "./page";
 import { VAD_FILES } from "./vad";
 
@@ -58,6 +70,12 @@ type Child = {
   claiming: boolean;
   /** Consecutive /__health misses: a hung engine must not hold a slot forever. */
   healthFails: number;
+  /** What this engine was granted from the day's pool; the unused part comes back. */
+  share: Share;
+  /** The UTC day that grant belongs to: yesterday's leftovers are not today's. */
+  grantDay: string;
+  /** The grant is returned once: stop, a crash and a failed spawn all reach it. */
+  gaveBack: boolean;
 };
 
 /** A closed tab is not reusable the instant its socket drops: a reload has the
@@ -101,6 +119,65 @@ function nextPort(): number {
 /** The shared wallet, split fairly: no single visitor can spend the whole day. */
 const perDemoTurns = splitBudget(config.voice.dailyTurns, MAX_SESSIONS);
 const perDemoChars = splitBudget(config.voice.dailyChars, MAX_SESSIONS);
+
+/**
+ * The day's wallet itself: the ceiling is per demo, but the ledger is the
+ * supervisor's. A port keeps its engine across recycles, so a per-port ledger
+ * meant one busy slot was dead for the rest of the day while four others sat
+ * idle — the visitor read "the demo's voice budget for today is used up".
+ */
+const POOL_FILE = ".data/voice-pool.json";
+const todayKey = (now = Date.now()): string => new Date(now).toISOString().slice(0, 10);
+const pool: Pool = { turns: config.voice.dailyTurns, chars: config.voice.dailyChars };
+let poolDay = todayKey();
+
+function savePool(): void {
+  void Bun.write(POOL_FILE, JSON.stringify({ day: poolDay, ...pool })).catch(() => {});
+}
+
+/** Loads today's remaining budget; a stored day that is over starts a new one. */
+async function loadPool(): Promise<void> {
+  const saved = (await Bun.file(POOL_FILE)
+    .json()
+    .catch(() => null)) as { day?: string; turns?: number; chars?: number } | null;
+  if (saved?.day === poolDay && Number.isFinite(saved.turns) && Number.isFinite(saved.chars)) {
+    pool.turns = Math.max(0, Math.floor(saved.turns!));
+    pool.chars = Math.max(0, Math.floor(saved.chars!));
+  }
+}
+
+/** A new UTC day resets the wallet; an engine born before midnight keeps its grant. */
+function rollPool(): void {
+  const day = todayKey();
+  if (day === poolDay) return;
+  poolDay = day;
+  pool.turns = config.voice.dailyTurns;
+  pool.chars = config.voice.dailyChars;
+}
+
+/** One engine's spend, as the engine itself recorded it. */
+async function usedOf(port: number, day: string): Promise<Share> {
+  const saved = (await Bun.file(`.data/usage-${port}.json`)
+    .json()
+    .catch(() => null)) as
+    | { turns?: { day?: string; used?: number }; chars?: { day?: string; used?: number } }
+    | null;
+  const used = (part: { day?: string; used?: number } | undefined): number =>
+    part?.day === day && Number.isFinite(part.used) ? Math.max(0, Math.floor(part.used!)) : 0;
+  return { turns: used(saved?.turns), chars: used(saved?.chars) };
+}
+
+/** Hands the unused part of a grant back to the day, once per engine. */
+async function giveBack(child: Child): Promise<void> {
+  if (child.gaveBack) return;
+  child.gaveBack = true;
+  // A demo that outlived its day returns nothing: its grant came from a wallet
+  // that no longer exists.
+  if (child.grantDay !== poolDay) return;
+  refund(pool, child.share, await usedOf(child.port, child.grantDay));
+  savePool();
+  console.log(`demo ${short(child.id)} returned ${pool.turns} turns to the day`);
+}
 
 /** What this supervisor started, so a hard restart does not orphan browsers. */
 const PID_FILE = ".data/demo-pids";
@@ -156,6 +233,17 @@ async function spawn(id: string): Promise<Child | null> {
     const port = nextPort();
     const token = crypto.randomUUID();
     const started = Date.now();
+    rollPool();
+    const share = grant(pool, { turns: perDemoTurns, chars: perDemoChars });
+    savePool();
+    // The engine keeps its own spend in this file and reads it at boot. A port
+    // carries its profile across recycles, so the ledger is reset here: the
+    // grant above is what this demo may spend, not what the port spent an hour
+    // ago. Without this a recycled slot started already out of budget.
+    void Bun.write(
+      `.data/usage-${port}.json`,
+      JSON.stringify({ turns: { day: poolDay, used: 0 }, chars: { day: poolDay, used: 0 } }),
+    );
     const proc = Bun.spawn(["bun", "run", SERVER], {
       cwd: `${import.meta.dir}/../..`,
       env: {
@@ -169,8 +257,8 @@ async function spawn(id: string): Promise<Child | null> {
         // Visitors see the agent's arrow and click wave. A gate that measures
         // timings sets CRM_POINTER=0 before starting this supervisor.
         CRM_POINTER: process.env.CRM_POINTER ?? "1",
-        VOICE_DAILY_TURNS: String(perDemoTurns),
-        VOICE_DAILY_CHARS: String(perDemoChars),
+        VOICE_DAILY_TURNS: String(share.turns),
+        VOICE_DAILY_CHARS: String(share.chars),
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -188,6 +276,9 @@ async function spawn(id: string): Promise<Child | null> {
       sockets: new Set(),
       claiming: false,
       healthFails: 0,
+      share,
+      grantDay: poolDay,
+      gaveBack: false,
     };
     spawned.set(port, child);
     void writePids();
@@ -212,6 +303,7 @@ async function spawn(id: string): Promise<Child | null> {
       return child;
     }
     console.log(`demo ${short(id)} did not come up on :${port} in ${Date.now() - started}ms`);
+    await giveBack(child);
     try {
       proc.kill();
     } catch {
@@ -348,6 +440,7 @@ async function stop(child: Child): Promise<void> {
     }
     await child.proc.exited.catch(() => {});
   }
+  await giveBack(child);
   usedPorts.delete(child.port);
   stopping.delete(child);
   void writePids();
@@ -362,6 +455,7 @@ setInterval(() => {
       children.delete(child.id);
       spawned.delete(child.port);
       usedPorts.delete(child.port);
+      void giveBack(child);
       void writePids();
       console.log(`demo ${short(child.id)} exited (${child.proc.exitCode})`);
       continue;
@@ -571,13 +665,19 @@ for (const line of stale.split("\n")) {
   }
 }
 void writePids();
+await loadPool();
+// The engine that was alive when the day turned over keeps its own clock; the
+// ledger here is what the next grant comes from.
+rollPool();
+savePool();
 
 console.log(
   `supervisor up on http://127.0.0.1:${PORT}: one demo per visitor, up to ${MAX_SESSIONS}, idle ${IDLE_MINUTES} min`,
 );
 console.log(
   `wallet: ${config.voice.dailyTurns} turns → ${perDemoTurns} per demo, ` +
-    `${config.voice.dailyChars} chars → ${perDemoChars} per demo`,
+    `${config.voice.dailyChars} chars → ${perDemoChars} per demo; ` +
+    `today left ${pool.turns} turns, ${pool.chars} chars`,
 );
 
 const shutdown = async () => {

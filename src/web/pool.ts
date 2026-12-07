@@ -17,6 +17,32 @@ export function splitBudget(total: number, demos: number): number {
   return Math.max(1, Math.floor(total / Math.max(1, demos)));
 }
 
+/** What is left of the day's voice budget, in turns and characters. */
+export type Pool = { turns: number; chars: number };
+export type Share = { turns: number; chars: number };
+
+/**
+ * Hands one demo its ceiling and takes it out of the pool. A slot that has
+ * already spent its share must not be dead for the rest of the day: the share
+ * comes from what the day has left, so the cap holds across every visit while
+ * the least-spending visitor still gets one.
+ */
+export function grant(pool: Pool, perDemo: Share): Share {
+  const share: Share = {
+    turns: Math.min(perDemo.turns, Math.max(0, pool.turns)),
+    chars: Math.min(perDemo.chars, Math.max(0, pool.chars)),
+  };
+  pool.turns -= share.turns;
+  pool.chars -= share.chars;
+  return share;
+}
+
+/** What a demo did not spend goes back, so the next visit gets it instead. */
+export function refund(pool: Pool, share: Share, used: Share): void {
+  pool.turns += Math.max(0, share.turns - Math.max(0, used.turns));
+  pool.chars += Math.max(0, share.chars - Math.max(0, used.chars));
+}
+
 /** What the supervisor knows about an engine when it has to place a visitor. */
 export type EngineFacts = {
   port: number;
