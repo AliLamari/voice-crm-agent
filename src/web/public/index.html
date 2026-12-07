@@ -2,6 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Without this a phone lays the page out at 980 px and zooms the whole
+         thing out: the one-column layout below 980 never ran on a real phone. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <title>CRM</title>
     <!-- Two typefaces, one palette: Inter Tight for words, JetBrains Mono for
          numbers and states. Both are OFL and ship in public/assets, so the page
@@ -47,7 +53,11 @@
         --pill: 999px;
       }
       * { box-sizing: border-box; }
-      html, body { height: 100%; margin: 0; }
+      html { height: 100%; }
+      /* A phone keyboard shrinks the visual viewport, not the layout one: with a
+         fixed 100% the composer sat at the bottom of the unshrunk page and the
+         visitor typed blind. --app-height follows the visible area instead. */
+      body { height: var(--app-height, 100%); margin: 0; }
       body {
         background: var(--paper);
         color: var(--ink);
@@ -71,7 +81,17 @@
         margin-inline: auto;
       }
       .wordmark { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-      .wordmark span { margin: 0 6px; font-weight: 400; color: var(--ink-3); }
+      .wordmark span { font-weight: 400; color: var(--ink-3); }
+      .wordmark .sep { margin: 0 6px; }
+      .wordmark .tag { margin: 0; }
+      /* A phone header is three things wide: the name, the stream state and the
+         language. The description is the only part that can go, and the state
+         pill must never shrink to "li…". */
+      @media (max-width: 480px) {
+        .wordmark { white-space: nowrap; }
+        .wordmark .sep, .wordmark .tag { display: none; }
+        .status { flex: none; }
+      }
       /* One pill for the stream's state. The words come from the server; the dot
          only repeats them, so a dead stream cannot look alive. */
       .status {
@@ -334,6 +354,10 @@
         );
       }
       .chips::-webkit-scrollbar { display: none; }
+      /* The keyboard is open: keep the conversation and the input, drop the
+         preview, so the composer is on screen instead of below the fold. */
+      body.short .stage-wrap { display: none; }
+      body.short .chat { min-height: 0; }
       .chips.less { --fade-l: 18px; }
       .chips.more { --fade-r: 18px; }
       /* Centred while everything fits; auto margins collapse to zero when the
@@ -648,7 +672,7 @@
   </head>
   <body>
     <header>
-      <div class="wordmark">EspoCRM <span>·</span> voice agent</div>
+      <div class="wordmark">EspoCRM <span class="sep">·</span> <span class="tag">voice agent</span></div>
       <div class="status" id="status">
         <span class="dot" id="dot"></span>
         <span class="state" id="state">connecting…</span>
@@ -768,6 +792,21 @@
       window.__languages = /*__LANGUAGES__*/ null;
     </script>
     <script>
+      // The visible area, not the layout viewport: the on-screen keyboard is a
+      // viewport, and the composer has to stay inside it.
+      const fitViewport = () => {
+        const view = window.visualViewport;
+        if (!view) return;
+        const height = Math.round(view.height);
+        document.documentElement.style.setProperty("--app-height", `${height}px`);
+        // A phone keyboard leaves a few hundred pixels. The picture is a preview;
+        // the chat and the input are what the visitor needs while typing.
+        document.body.classList.toggle("short", height < 500);
+      };
+      fitViewport();
+      window.visualViewport?.addEventListener("resize", fitViewport);
+      window.visualViewport?.addEventListener("scroll", fitViewport);
+
       const canvas = document.getElementById("screen");
       const stageWait = document.getElementById("stage-wait");
       const overlay = document.getElementById("overlay");
