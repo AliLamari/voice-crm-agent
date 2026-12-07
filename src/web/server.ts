@@ -825,15 +825,19 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
         if (!siteMap) {
           return { ok: false, content: "no site map: run `bun run crawl` first", log: "no site map", as: "error" };
         }
-        const asked = typeof args.section === "string" ? args.section : "";
+        const asked = typeof args.section === "string" ? args.section.trim() : "";
         // "the contacts page" is how a person says it; the words are matched
         // when no label fits, and an ambiguous phrase is refused, not guessed.
-        const found = resolveSection(siteMap, asked);
+        const found = asked ? resolveSection(siteMap, asked) : null;
         if (!found) {
           return {
             ok: false,
-            content: `unknown section "${asked}". Known sections and menu headings: ${navLabels(siteMap, siteGroups).join(", ")}`,
-            log: `unknown section "${asked}"`,
+            content: asked
+              ? `unknown section "${asked}". Known sections and menu headings: ${navLabels(siteMap, siteGroups).join(", ")}`
+              : "navigate needs a section name",
+            // An empty call is a model slip, not something the visitor did:
+            // "unknown section """ in the chat reads like a broken demo.
+            log: asked ? `unknown section "${asked}"` : "",
           };
         }
         const opened = await openSection(page, found.section.route);
