@@ -31,6 +31,23 @@ const YES_FIRST = new Set([
   "da",
 ]);
 
+/**
+ * An explicit order to save, wherever it sits in the sentence. "Ну и сохрани
+ * потом" was not an approval because "ну" came first, and the visitor was asked
+ * for a yes they had already given. Only the save words count — "включи" while a
+ * draft is open is still not a save.
+ */
+const SAVE_ORDER = new Set([
+  "save", "speichern", "speichere", "enregistre", "enregistrez", "guarda", "guardar",
+  "salva", "salvare", "opslaan", "zapisz", "сохрани", "сохраните", "сохраняй",
+]);
+
+export const isSaveOrder = (text: string): boolean => {
+  const tokens = words(text);
+  if (!tokens.some((token) => SAVE_ORDER.has(token))) return false;
+  return !tokens.some((token) => BLOCKING.has(token) || token.startsWith("отмен"));
+};
+
 /** "go ahead", "do it", "save it": the first words still read as approval. */
 const YES_PHRASE = /^(?:go ahead|do it|save it|please do)\b/;
 

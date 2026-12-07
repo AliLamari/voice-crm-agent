@@ -1524,6 +1524,7 @@
         micChunks = [];
         micHeader = null;
         capturing = false;
+        send({ type: "speaking", on: false });
         if (stream) for (const track of stream.getTracks()) track.stop();
         if (micCtx) void micCtx.close();
         micCtx = null;
@@ -1607,6 +1608,9 @@
               // dots say "I am taking this down" while the visitor is still
               // talking, not after they stop. A knock never gets here.
               showHeard();
+              // The same moment, told to the server: a turn must not take another
+              // step while the visitor is mid-sentence.
+              send({ type: "speaking", on: true });
             },
             onSpeechEnd: () => {
               vadSpeech = false;
@@ -1732,6 +1736,8 @@
       function endCapture() {
         if (!capturing) return;
         capturing = false;
+        // The window is closed: whatever follows is transcription, not speaking.
+        send({ type: "speaking", on: false });
 
         // A chunk holds the 250 ms before it arrived, so a chunk that arrived at
         // or after `from` still contains audio from it.

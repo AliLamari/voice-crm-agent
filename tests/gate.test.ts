@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DraftGate, isNo, isYes } from "../src/core/gate";
+import { DraftGate, isNo, isSaveOrder, isYes } from "../src/core/gate";
 
 describe("isYes", () => {
   const cases: [string, boolean][] = [
@@ -188,5 +188,28 @@ describe("DraftGate", () => {
     expect(gate.canSave()).toBe(false);
     expect(gate.savedId).toBeNull();
     expect(gate.fields).toEqual({});
+  });
+});
+
+describe("isSaveOrder", () => {
+  test.each([
+    // A save word anywhere, as long as nothing cancels it.
+    ["ну и сохрани потом", true],
+    ["сохрани", true],
+    ["save it please", true],
+    ["да, сохраните", true],
+    // Not a save, even with a draft open.
+    ["включи", false],
+    ["покажи, что получилось", false],
+    ["не сохраняй", false],
+    ["нет, сохрани", false],
+    ["отмени", false],
+  ])("%s → %s", (text, expected) => {
+    expect(isSaveOrder(text)).toBe(expected);
+  });
+
+  test("a first-word yes is not the same thing", () => {
+    expect(isYes("ну и сохрани потом")).toBe(false);
+    expect(isYes("сохрани")).toBe(true);
   });
 });

@@ -260,6 +260,11 @@ is our own.
   than doing the next step and redoing it a moment later.
 - Typing works while the agent is working: a typed line joins the same queue as
   a spoken one, and the composer is never locked by a turn.
+- The moment the agent hears a voice — the same moment the three dots appear —
+  it stops taking steps and waits for the words (bounded, so a monologue cannot
+  freeze the demo). Only when the line is known does it decide what to do next.
+- An explicit save order counts wherever it stands: "ну и сохрани потом" saves,
+  while "включи" or "нет, сохрани" does not.
 - A line said while the agent is working is not lost and not merged: it appears
   in the chat at once, and the running turn stops at its next step — the tool it
   had already started is allowed to finish — and answers from there, with the

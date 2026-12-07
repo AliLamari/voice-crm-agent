@@ -5,7 +5,7 @@ import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
 import { audioFormat, looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
-import { DraftGate, isNo, isYes } from "../core/gate";
+import { DraftGate, isNo, isSaveOrder, isYes } from "../core/gate";
 import { DriverLease } from "../core/lease";
 import { TurnWindow } from "../core/limits";
 import { openRouterLlm, type Llm, type LlmMessage } from "../core/llm";
@@ -370,14 +370,18 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
  * to wait for.
  */
 async function settleAudio(): Promise<void> {
+  if (!visitorSpeaking && !audioBusy && !audioQueue.length) return;
   const started = Date.now();
-  const deadline = started + 6_000;
-  while ((audioBusy || audioQueue.length > 0) && Date.now() < deadline) {
+  const deadline = started + 20_000;
+  while ((visitorSpeaking || audioBusy || audioQueue.length > 0) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const waited = Date.now() - started;
-  if (waited > 200) console.log(`step waited ${waited}ms for the recognizer`);
+  if (waited > 200) console.log(`step waited ${waited}ms for the visitor to finish`);
 }
+
+/** The visitor is mid-sentence right now: the page's own detector says so. */
+let visitorSpeaking = false;
 
 /** One clip at a time, in the order they were spoken. */
 async function drainTranscriptions(): Promise<void> {
@@ -1248,7 +1252,7 @@ async function handleUserTurn(
   broadcast(JSON.stringify({ type: "turn", busy: true }));
   try {
     // The gate decides whether a yes counts; the model only decides what to do.
-    if (isYes(clean)) {
+    if (isYes(clean) || (gate.open && isSaveOrder(clean))) {
       // One yes answers one question. If a draft is open, this yes is about
       // saving it — arming deletion from it would let a single "yes" also
       // authorise removing the record underneath.
@@ -1535,7 +1539,8 @@ try {
           | StartMessage
           | EndMessage
           | MuteMessage
-          | LanguageMessage;
+          | LanguageMessage
+          | SpeakingMessage;
         try {
           message = JSON.parse(String(raw));
         } catch {
@@ -1564,6 +1569,13 @@ try {
         // the model already carries: the next reply is written in the new one.
         if (message.type === "language") {
           applyLanguage(message.code);
+          return;
+        }
+
+        if (message.type === "speaking") {
+          // The dots the visitor sees mean "we are listening": the turn must not
+          // take another step until the words arrive.
+          visitorSpeaking = message.on === true;
           return;
         }
 
@@ -1678,6 +1690,7 @@ type PingMessage = { type: "ping"; t: number };
 type KeyframeMessage = { type: "keyframe" };
 type SpokenMessage = { type: "spoken"; id: number };
 type UtteranceMessage = { type: "utterance"; mime: string; data: string; ms?: number };
+type SpeakingMessage = { type: "speaking"; on: boolean };
 type TextMessage = { type: "text"; text: string };
 type StartMessage = { type: "start" };
 type EndMessage = { type: "end" };

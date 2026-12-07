@@ -393,10 +393,15 @@ The queue is checked in `runTurn` and nowhere else:
   being written supersedes it, so the visitor is not answered over after they
   have already moved on.
 
-Before deciding, a boundary waits for anything being recognised (`settleAudio`,
-bounded at 6 s): the words probably change what the next step should be, and
-stepping past them means doing that step twice. A clip that turns out to be
-nothing leaves the queue empty and the turn simply continues.
+Before deciding, a boundary waits for anything being recognised (`settleAudio`):
+the words probably change what the next step should be, and stepping past them
+means doing that step twice. The wait covers both halves — the visitor still
+talking (`{type:"speaking"}` sent by the page at the moment the dots appear, and
+cleared when the capture window closes) and the clip being transcribed — and is
+bounded at 20 s so a monologue cannot freeze the demo. Measured with a fake
+microphone talking through a turn: `step waited 6015ms for the visitor to finish`.
+A clip that turns out to be nothing leaves the queue empty and the turn simply
+continues.
 
 Typing and speech are the same path: a typed line while a turn runs joins
 `pendingLines` instead of being refused with "still working", and the composer
