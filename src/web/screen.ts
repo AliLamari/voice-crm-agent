@@ -519,7 +519,10 @@ export async function readScreen(page: Page): Promise<Screen> {
       const content = document.querySelector("#content") ?? document.querySelector(".content") ?? document.body;
       // A hub of two hundred scope links is not something to read; eighty is
       // already more than a visitor will press in one visit.
-      for (const element of content.querySelectorAll("a[href^='#'], [data-action]")) {
+      // A dropdown says what it is by its current value: the calendar's
+      // "Week" button opens Day/Week/Month. It is not a data-action, but it is
+      // the only way to change the view, and the items appear after this click.
+      for (const element of content.querySelectorAll("a[href^='#'], [data-action], button[data-toggle='dropdown']")) {
         if (actions.length >= 80) break;
         if (
           element.closest(
