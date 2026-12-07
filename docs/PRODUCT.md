@@ -436,7 +436,7 @@ back as `duplicate`, and nothing is created until the user agrees and
 | A line that is not words at all | The model does not act on it and does not guess. It calls `inaudible`, which puts "heard nothing intelligible" in the log, and answers with one short request to say it again, without repeating the words. The visitor's own row stays as it was heard: it is their speech, even when the recognizer turned it into noise. A hallucinated transcript must never turn into a click. |
 | Field not found / UI changed | Stop, report the step that failed |
 | Validation error on save | Read the message, ask for the missing data |
-| Demo reset or session lost | Re-login, re-open Contacts, report that the draft was lost |
+| Demo reset or session lost | Re-login on the next action, then carry on; report that the draft was lost if one was open. A session that expires mid-visit is noticed before the next tool call, not after a 20-second timeout |
 | Browser crash | The server relaunches Chromium once and says "restarting the browser" in the header; the next run works. A failed relaunch asks the viewer to reload. No orphan processes. |
 | User interrupts during save | Let the save finish, then report the actual state |
 | Map is stale | The live page wins; the agent says the section looks different and stops instead of guessing |

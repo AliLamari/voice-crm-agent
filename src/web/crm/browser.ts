@@ -108,6 +108,31 @@ export async function ensureLoggedIn(page: Page): Promise<void> {
   console.log(`app shell in ${Date.now() - shellAt}ms`);
 }
 
+/**
+ * The shared demo instance drops its session now and then, and the streamed page
+ * then sits on the login form: the visitor cannot press anything (the picture is
+ * one-way) and every navigation waits out its timeout. Checked before each tool
+ * call, which is one DOM query.
+ *
+ * True when the page is usable — either it was already logged in, or the sign-in
+ * worked. False when the app could not be entered at all.
+ */
+export async function ensureSession(page: Page): Promise<boolean> {
+  if (!page.url().startsWith(CRM_URL)) return true;
+  const login = await page.locator("#login-form").count().catch(() => 0);
+  const navbar = await page.locator("#navbar").count().catch(() => 0);
+  if (!login && navbar) return true;
+  if (!login) return true; // a view mid-render: not a signed-out page
+  console.log("re-login mid-visit: the session was signed out");
+  try {
+    await ensureLoggedIn(page);
+  } catch (error) {
+    console.error(`re-login failed: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+  return (await page.locator("#navbar").count().catch(() => 0)) > 0;
+}
+
 /** Polls a field until it holds text; Playwright has no built-in "wait for value". */
 async function waitForValue(field: Locator, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;

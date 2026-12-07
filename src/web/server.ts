@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from "playwright";
 import { config } from "./config";
-import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
+import { ensureLoggedIn, ensureSession, openSession, VIEWPORT } from "./crm/browser";
 import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
 import { looksLikeSpeech, transcribe } from "../voice/stt";
@@ -1065,6 +1065,20 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
  */
 const toolbox: Toolbox = {
   async run(name, args) {
+    // A page-level tool cannot work on a signed-out app, and an expired session
+    // would otherwise cost a 20-second timeout on every navigation. `inaudible`
+    // and the section lookup never touch the page.
+    if (name !== "inaudible" && name !== "lookupSection" && session) {
+      const alive = await ensureSession(session.page).catch(() => false);
+      if (!alive) {
+        return {
+          ok: false,
+          content: "the CRM signed out and could not sign in again; ask the visitor to try again in a moment",
+          log: "CRM is signed out",
+          as: "error",
+        };
+      }
+    }
     const started = Date.now();
     const outcome = await runTool(name, args);
     const brief = Object.entries(args)

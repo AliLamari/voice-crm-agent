@@ -848,6 +848,19 @@ length rule — under 700 ms of voiced sound it is dropped in silence with a
 `{type:"unheard"}` that only closes the "transcribing…" state, longer gets the
 localized "did not catch that".
 
+**A session that expires mid-visit.** The shared demo instance drops its login
+now and then, and the streamed page then sits on the login form: the visitor
+cannot press anything (the picture is one-way) and every navigation waits out its
+timeout — measured before the fix: `readScreen` on the login page returned a
+"dashboard" whose digest was "Username / Language / This demo includes…", and
+`openSection` failed after exactly 20 000 ms. `ensureSession` is called before
+every page-level tool call (never for `inaudible` or `lookupSection`): if
+`#login-form` is attached it re-runs `ensureLoggedIn` and logs `re-login
+mid-visit`. Measured: a signed-out page re-entered in ~1 s, the next navigation
+then took 325 ms. When the sign-in itself fails the tool returns "the CRM signed
+out and could not sign in again" and the agent says so instead of pressing
+invisible buttons.
+
 **Privacy.** With a key set, recorded audio leaves the machine for OpenRouter,
 and only then. Without a key no microphone is offered at all.
 
