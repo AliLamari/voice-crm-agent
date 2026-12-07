@@ -387,7 +387,14 @@ The library's defaults (0.3/0.25, 1400 ms, 400 ms) are tuned for chopping long
 recordings: 1400 delayed every line by over a second, and 400 threw away "да".
 The capture opens on the first speech frame rather than when the model has
 confirmed 250 ms — waiting left a short word as 130 ms of tail, which
-transcribes to nothing. It drives the `hearing you…` line, the barge-in
+transcribes to nothing. The **recorder itself runs for the whole visit**, cutting
+a chunk every 250 ms, so opening a window never pays the recorder's start-up: the
+window keeps ~800 ms of pre-roll from the ring (chunks older than the window are
+dropped, all of it is kept while a sentence runs) and the session's first chunk
+carries the WebM header, which is put back in front of every blob — a stream cut
+after the header is one no decoder opens. Measured on a fake microphone: a
+sentence with 1.5 s of silence before it arrives as 23 kB, 3.3 s, ~1 s of it from
+before the detector fired, and transcribes complete. It drives the `hearing you…` line, the barge-in
 that cuts the agent off, and one decision energy cannot make — the capture window
 is dropped instead of transcribed when the model heard no speech in it. An energy
 threshold stays underneath for the first second, for barge-in, and forever if the

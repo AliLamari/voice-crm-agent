@@ -253,7 +253,8 @@ is our own.
   flight is allowed to finish, then reported truthfully.
 - The mic listens continuously once enabled. It ignores knocks and clicks: a
   recording uploads only after 200 ms of sustained voice, and the agent answers
-  only real speech.
+  only real speech. The recording runs ahead of the detector by about a second,
+  so the first syllable of a sentence is never cut off.
 - Talking over the agent stops its speech within ~150 ms and the mic stays open;
   the line is sent as soon as the turn's current step finishes.
 - A correction applies only to the named field. It must not restart the whole

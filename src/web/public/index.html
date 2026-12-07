@@ -1002,8 +1002,17 @@
       let analyser = null;
       let micBuf = null;
       let vadTimer = 0;
-      let recorder = null;
-      let chunks = [];
+      // One recorder for the whole visit, so a sentence can begin before the
+      // detector says so: Silero needs ~250 ms to confirm speech, and a recorder
+      // opened at that moment has already lost the first syllable ("вторник"
+      // arrived as "флорник"). Chunks are cut every 250 ms and the ones older
+      // than the pre-roll are dropped.
+      const ROLL = { chunkMs: 250, preMs: 800, idleKeepMs: 2_000 };
+      let microphone = null;
+      let micChunks = [];
+      let micHeader = null;
+      let capturing = false;
+      let captureStart = 0;
       // VAD ticks above the threshold inside the current recording. A click or a
       // door is loud for one tick; speech is loud for hundreds.
       let voiceTicks = 0;
@@ -1271,7 +1280,7 @@
         else if (paused) text = t("paused");
         else if (speaking) [text, tone] = [t("speaking"), "warn"];
         else if (transcribing) [text, tone] = [t("transcribing"), "live"];
-        else if (vadReady ? vadSpeech : recorder) [text, tone] = [t("hearing"), "warn"];
+        else if (vadReady ? vadSpeech : capturing) [text, tone] = [t("hearing"), "warn"];
         else if (turnBusy) [text, tone] = [t("working"), "live"];
         else if (micStream) [text, tone] = [t("listening"), "live"];
         else text = t("micOff");
@@ -1375,7 +1384,7 @@
         micButton.title = text;
         micButton.setAttribute("aria-label", text);
         // A closed microphone cannot be marked as listening, whoever calls this
-        // last: a recorder stopping on its own must not repaint a paused mic.
+        // last: a sentence ending as the mic pauses must not repaint it.
         const off = !micStream;
         micButton.classList.toggle("on", !!on && !off);
         if (!vadReady) micButton.classList.toggle("hearing", !off && key === "micHearing");
@@ -1456,6 +1465,7 @@
         calibratingUntil = performance.now() + 800;
         lastVoice = calibratingUntil;
         vadTimer = setInterval(tickVad, 50);
+        openMicrophone();
         micLabel("micListening", true);
         void startVad();
       }
@@ -1463,12 +1473,18 @@
       function stopMic() {
         clearInterval(vadTimer);
         vadTimer = 0;
-        // Closed first, so a recorder that stops on its own already sees a
-        // paused mic and drops the tail instead of sending it.
+        // Closed first, so a window that ends as the mic pauses sees no stream
+        // and drops its tail instead of sending it.
         const stream = micStream;
         micStream = null;
-        if (recorder) recorder.stop();
-        recorder = null;
+        if (microphone) {
+          microphone.ondataavailable = null;
+          microphone.stop();
+        }
+        microphone = null;
+        micChunks = [];
+        micHeader = null;
+        capturing = false;
         if (stream) for (const track of stream.getTracks()) track.stop();
         if (micCtx) void micCtx.close();
         micCtx = null;
@@ -1536,11 +1552,12 @@
             // short answer was a misfire and nothing ever came back.
             minSpeechFrames: 8,
             preSpeechPadFrames: 9,
-            // The recorder opens on the very first speech frame, not when the
-            // model has confirmed 250 ms of it: starting late left a short "да"
-            // as 130 ms of tail, which transcribes to nothing.
+            // The window opens on the very first speech frame, not when the
+            // model has confirmed 250 ms of it, and the audio from before it
+            // comes from the pre-roll buffer: a short "да" must not arrive as
+            // 130 ms of tail that transcribes to nothing.
             onSpeechStart: () => {
-              if (!recorder && micStream) startRecording();
+              if (micStream) beginCapture();
             },
             onSpeechRealStart: () => {
               heardSpeech = true;
@@ -1551,13 +1568,13 @@
             onSpeechEnd: () => {
               vadSpeech = false;
               // The model has already waited its redemption window: the
-              // sentence is over, so the capture is closed and sent.
-              if (recorder) stopRecording();
+              // sentence is over, so the window is closed and sent.
+              endCapture();
               applyHearing();
             },
             onVADMisfire: () => {
               vadSpeech = false;
-              if (recorder) stopRecording();
+              endCapture();
               applyHearing();
             },
           });
@@ -1609,15 +1626,15 @@
         // The cap comes first: a loud room (or a looped track) never gives the
         // silence the other branch waits for, and a capture that never ends
         // never sends.
-        if (recorder && now - voiceStart > VAD.maxMs) {
-          stopRecording();
+        if (capturing && now - voiceStart > VAD.maxMs) {
+          endCapture();
         } else if (!vadReady) {
           if (rms > VAD.threshold) {
             lastVoice = now;
-            if (!recorder) startRecording();
+            if (!capturing) beginCapture();
             voiceTicks += 1;
-          } else if (recorder && now - lastVoice > VAD.silenceMs) {
-            stopRecording();
+          } else if (capturing && now - lastVoice > VAD.silenceMs) {
+            endCapture();
           }
         } else if (rms > VAD.threshold) {
           // Still worth counting: the length guard uses it.
@@ -1626,64 +1643,95 @@
         }
       }
 
-      function startRecording() {
-        chunks = [];
+      /** The recorder that runs while the microphone is open, chunking as it goes. */
+      function openMicrophone() {
+        if (microphone || !micStream) return;
+        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : "audio/webm";
+        microphone = new MediaRecorder(micStream, { mimeType: mime });
+        microphone.ondataavailable = (event) => {
+          if (!event.data.size) return;
+          // The first chunk carries the WebM header. Cutting a window that
+          // starts after it leaves a stream no decoder will open, so the header
+          // is kept for the whole session and put back in front of every blob.
+          if (!micHeader) micHeader = event.data;
+          const at = performance.now();
+          micChunks.push({ at, data: event.data });
+          // While a sentence runs every chunk since it began matters (up to the
+          // 15 s cap); while nobody speaks only the pre-roll is worth keeping.
+          const keepFrom = capturing ? captureStart - ROLL.preMs : at - ROLL.idleKeepMs;
+          micChunks = micChunks.filter((chunk) => chunk.at >= keepFrom);
+        };
+        microphone.start(ROLL.chunkMs);
+      }
+
+      /** A sentence may already have started: open the window, keep the pre-roll. */
+      function beginCapture() {
+        if (capturing) return;
+        capturing = true;
+        captureStart = performance.now();
+        voiceStart = captureStart;
         voiceTicks = 0;
-        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
-        recorder = new MediaRecorder(micStream, { mimeType: mime });
-        recorder.ondataavailable = (event) => {
-          if (event.data.size) chunks.push(event.data);
-        };
-        recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: "audio/webm" });
-          chunks = [];
-          // The detector often speaks up a frame before the recorder opens, so
-          // the flag belongs to the window that just closed, not to its start.
-          const hadSpeech = heardSpeech;
-          heardSpeech = false;
-          // Paused mid-sentence: the tail is dropped, not sent.
-          if (!micStream) {
-            voiceTicks = 0;
-            return;
-          }
-          // 4 ticks at 50 ms = 200 ms of voice. Below that it is a knock, a
-          // keyboard, or the tail of the agent's own audio, not a sentence.
-          if (vadReady && vadTrusted && !hadSpeech) {
-            // The model heard no speech in this window: a clap, a door, the
-            // tail of the agent's own audio. Not sent, not transcribed, not
-            // billed — and it cannot turn into a made-up sentence.
-            vadMisses += 1;
-            if (vadMisses >= 4) {
-              vadTrusted = false;
-              console.warn("vad: nothing detected in four windows — captures are sent again");
-            }
-            console.log(`vad: dropped ${blob.size}B of noise`);
-            micLabel("micListening", true);
-          } else if ((vadReady ? hadSpeech : voiceTicks >= 4) && blob.size >= VAD.minBytes) {
-            // With the model on, its own minSpeechFrames already proved this is
-            // speech: counting energy ticks as well threw away a short "да" on a
-            // quiet microphone — heard, recorded, and never sent.
-            // Speech restores trust: the fallback is for a machine where the
-            // model stays deaf, not a permanent downgrade.
-            if (hadSpeech) {
-              vadMisses = 0;
-              vadTrusted = true;
-            }
-            void sendUtterance(blob);
-          }
-          else micLabel("micListening", true);
-          voiceTicks = 0;
-        };
-        recorder.start();
-        voiceStart = performance.now();
         micLabel("micHearing", true);
       }
 
-      function stopRecording() {
-        if (!recorder) return;
-        recorder.stop();
-        recorder = null;
-        micLabel("Listening — Pause stops it", true);
+      /** Closes the window: the pre-roll plus everything up to now is the sentence. */
+      function endCapture() {
+        if (!capturing) return;
+        capturing = false;
+
+        // A chunk holds the 250 ms before it arrived, so a chunk that arrived at
+        // or after `from` still contains audio from it.
+        const from = captureStart - ROLL.preMs;
+        const parts = micChunks.filter((chunk) => chunk.at >= from);
+        const pieces = parts.map((chunk) => chunk.data);
+        if (micHeader && parts[0]?.data !== micHeader) pieces.unshift(micHeader);
+        const blob = new Blob(pieces, { type: "audio/webm" });
+        micChunks = micChunks.filter((chunk) => chunk.at >= performance.now() - ROLL.idleKeepMs);
+
+        // The detector often speaks up a frame before the window opens, so the
+        // flag belongs to the window that just closed, not to its start.
+        const hadSpeech = heardSpeech;
+        heardSpeech = false;
+        if (parts.length) {
+          const firstAt = parts[0].at - ROLL.chunkMs;
+          console.log(
+            `utterance ${Math.round(blob.size / 1024)}kB, ${Math.round(performance.now() - firstAt)}ms long, ` +
+              `${Math.max(0, Math.round(captureStart - firstAt))}ms before the detector fired`,
+          );
+        }
+        // Paused mid-sentence: the tail is dropped, not sent.
+        if (!micStream) {
+          voiceTicks = 0;
+          return;
+        }
+        // 4 ticks at 50 ms = 200 ms of voice. Below that it is a knock, a
+        // keyboard, or the tail of the agent's own audio, not a sentence.
+        if (vadReady && vadTrusted && !hadSpeech) {
+          // The model heard no speech in this window: a clap, a door, the
+          // tail of the agent's own audio. Not sent, not transcribed, not
+          // billed — and it cannot turn into a made-up sentence.
+          vadMisses += 1;
+          if (vadMisses >= 4) {
+            vadTrusted = false;
+            console.warn("vad: nothing detected in four windows — captures are sent again");
+          }
+          console.log(`vad: dropped ${blob.size}B of noise`);
+          micLabel("micListening", true);
+        } else if ((vadReady ? hadSpeech : voiceTicks >= 4) && blob.size >= VAD.minBytes) {
+          // With the model on, its own minSpeechFrames already proved this is
+          // speech: counting energy ticks as well threw away a short "да" on a
+          // quiet microphone — heard, recorded, and never sent.
+          // Speech restores trust: the fallback is for a machine where the
+          // model stays deaf, not a permanent downgrade.
+          if (hadSpeech) {
+            vadMisses = 0;
+            vadTrusted = true;
+          }
+          void sendUtterance(blob);
+        } else micLabel("micListening", true);
+        voiceTicks = 0;
       }
 
       async function sendUtterance(blob) {
