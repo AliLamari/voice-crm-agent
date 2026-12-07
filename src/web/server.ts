@@ -410,9 +410,6 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
   }
 }
 
-/** What an unintelligible line becomes in the chat: a convention, not a word. */
-const INAUDIBLE = "<inaudible>";
-
 async function emit(kind: EventKind, text: string): Promise<void> {
   const event = { at: Date.now(), kind, text };
   events.push(event);
@@ -718,21 +715,15 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
 
     switch (name) {
       case "inaudible": {
-        // The model decided the line made no sense; the chat must not present
-        // invented words as something the visitor said. The row is rewritten in
-        // place, so the conversation still shows that they spoke.
-        const line = [...events].reverse().find((event) => event.kind === "user");
-        if (!line) return { ok: true, content: "say you did not catch it and ask to repeat", log: "nothing to mark" };
-        // A model that calls it twice in one turn must not mark the line twice.
-        if (line.text === INAUDIBLE) {
-          return { ok: true, content: "the line already reads <inaudible>; ask them to repeat", log: "" };
-        }
-        line.text = INAUDIBLE;
-        broadcast(JSON.stringify({ type: "event", at: line.at, kind: "user", text: INAUDIBLE, replace: true }));
-        console.log("inaudible: the visitor's line was replaced in the chat");
+        // The transcript stays exactly as it was heard — the visitor's row is
+        // their own speech, even when it came back as noise. What goes in the log
+        // is the judgment: nothing intelligible. The answer asks for the line
+        // again without repeating it.
+        console.log("inaudible: the line made no sense to the model");
         return {
           ok: true,
-          content: `the line now reads "${INAUDIBLE}"; say in one short sentence that you did not catch it and ask them to repeat, without repeating any of its words`,
+          content:
+            "the line was not intelligible; say in one short sentence that you did not catch it and ask them to repeat, without repeating any of its words",
           log: "heard nothing intelligible",
         };
       }

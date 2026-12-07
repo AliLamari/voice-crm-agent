@@ -9,7 +9,7 @@ export const TOOL_SCHEMA = [
     function: {
       name: "inaudible",
       description:
-        "Use when the line you were given is not an instruction or a question about this CRM: gibberish, a fragment of a word, a stray sound, words nobody here speaks. It replaces the visitor's line in the chat with <inaudible>. Then ask them in one short sentence to say it again. Never act on such a line, never guess what it meant, and never repeat its words.",
+        "Use when the line you were given is not an instruction or a question about this CRM: gibberish, a fragment of a word, a stray sound, words nobody here speaks. It says in the log that nothing intelligible was heard; then ask them in one short sentence to say it again. Never act on such a line, never guess what it meant, and never repeat its words.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },

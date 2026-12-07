@@ -49,9 +49,9 @@ DOM truth: field values, list rows, record URL.
   voice; STT robustness is a real-audio question.
 - **A line that is not words** is checked by hand, with a fake microphone: our
   own TTS reads a Chinese line and the browser plays the wav as its input
-  (`--use-file-for-fake-audio-capture`). Expected: the visitor's row becomes
-  `<inaudible>`, the answer asks to repeat in the session language, and no tool
-  runs — the CRM is not touched. A Turkish line checks the same rule on Latin
+  (`--use-file-for-fake-audio-capture`). Expected: the log says "heard nothing
+  intelligible", the answer asks to repeat in the session language, and no
+  action runs — the CRM is not touched. A Turkish line checks the same rule on Latin
   script, which no alphabet check could catch. A Russian line through the same
   path still makes an ordinary turn.
 - **Lookups with nothing to pick.** `tour` fills required enums and lookups

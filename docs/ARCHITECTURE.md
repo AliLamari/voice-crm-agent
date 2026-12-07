@@ -798,16 +798,17 @@ deterministic test for "this is not speech": a script check only sees alphabets
 (a Turkish hallucination is Latin, like English), and a language detector costs a
 call and still fails on a two-word command. The judgment therefore stays with the
 model, and the screen is kept honest a different way: when the line does not read
-as an instruction or a question about this CRM, the model calls `inaudible`, the
-server rewrites **that visitor's last line in the chat** to `<inaudible>` and
-broadcasts the replacement, and the answer is one short sentence asking them to
-say it again — never a repeat of the invented words. The transcript text itself
-is never logged. The rule is in the prompt, and `inaudible` is a tool, so the
-replacement is deterministic even though the judgment is not; prose is never
-parsed to guess whether an answer meant "I did not catch that". Measured with
-speech synthesized by our own TTS and played into a fake microphone: Chinese
-speech → the row became `<inaudible>`, the answer asked to repeat in Russian, and
-the CRM was not touched (see TESTING, "A line that is not words").
+as an instruction or a question about this CRM, the model calls `inaudible`: the
+log says "heard nothing intelligible" and the answer is one short sentence asking
+them to say it again, never a repeat of the invented words. The visitor's row
+stays as it was heard — it is their speech, and hiding it made the chat lie in
+the other direction (a line that was said appeared never to have been said). The
+transcript text is never logged. The judgment is the model's, but the *remark* is
+deterministic: prose is never parsed to guess whether an answer meant "I did not
+catch that". Measured with speech synthesized by our own TTS and played into a
+fake microphone: Chinese speech → the log said "heard nothing intelligible", the
+answer asked to repeat in Russian, and the CRM was not touched (see TESTING, "A
+line that is not words").
 
 The echo gate above stays deterministic on purpose: it is not a judgment about
 meaning, it is the model quoting its own prompt back. A rejected clip keeps the

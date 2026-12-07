@@ -428,7 +428,7 @@ back as `duplicate`, and nothing is created until the user agrees and
 | STT misheard a name or email | Read back the value; never save on a guess |
 | Silence, a click, or noise reaches STT | The page needs 200 ms of voice before it uploads; a transcript that is only the model echoing its own prompt is dropped, and never becomes a turn, so a quiet room costs nothing. |
 | A garbled clip, longer than 700 ms of voice | The agent says it did not catch that and asks to repeat, in the chosen language. A shorter clip — a door, a stray syllable — is dropped in silence and leaves no line in the chat. |
-| A line that is not words at all | The model does not act on it and does not guess. It calls `inaudible`; the visitor's own row in the chat is rewritten to `<inaudible>`, so invented words are never shown as something they said, and the answer is one short request to say it again, without repeating those words. A hallucinated transcript must never turn into a click. |
+| A line that is not words at all | The model does not act on it and does not guess. It calls `inaudible`, which puts "heard nothing intelligible" in the log, and answers with one short request to say it again, without repeating the words. The visitor's own row stays as it was heard: it is their speech, even when the recognizer turned it into noise. A hallucinated transcript must never turn into a click. |
 | Field not found / UI changed | Stop, report the step that failed |
 | Validation error on save | Read the message, ask for the missing data |
 | Demo reset or session lost | Re-login, re-open Contacts, report that the draft was lost |
