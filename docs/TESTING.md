@@ -15,7 +15,7 @@ detected, not silently reused).
 | Agent (random) | `bun run fuzz --seed N` | seeded sessions of safe steps with per-turn invariants; the seed replays a failure | ~4 min, ~$0.01 |
 | Chips (live) | manual | after a turn the strip carries three lines about the current screen; on a create form they never invent names; a failed call clears the strip instead of showing the old screen's chips | ~1 min |
 | Voice | `bun run voice` | TTS → STT → agent turn → spoken reply, using real audio over the WebSocket the microphone uses | ~1 min, ~$0.03 |
-| Turns | `bun run queue` | a line said during a turn: both lines reach the chat, the last one is acted on, the end state is right — run once with `QUEUE_MODE=end` and once with `QUEUE_MODE=step` to compare the wait | ~2 min, ~$0.02 |
+| Turns | `bun run queue` | a line said during a turn: both lines reach the chat, the last one is acted on inside the turn when a step boundary comes, and the end state is right | ~2 min, ~$0.02 |
 | Sessions | `bun run chaos` | its own supervisor with short pool timers: a tab closed mid-turn, an inherited engine's defaults, a dropped socket, five parked cards with a sixth visitor, five live demos and a sixth that waits for a freed slot and starts by itself, a tab duplicated with the same storage, two reloads in a row, three Start→End visits in one tab | ~5 min, one model turn, ~$0.01 |
 
 The page closure check is a source read, not a browser: `readScreen`'s closure is

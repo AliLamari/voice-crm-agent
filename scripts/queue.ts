@@ -1,17 +1,16 @@
 /**
  * The insertion gate: what happens to a line the visitor says while a turn is
- * already running. Same scenario, one server per mode — the server reads
- * `QUEUE_MODE`:
+ * already running. The line is folded into the running turn at its next step
+ * boundary, or becomes the next turn when the turn ends first; this gate proves
+ * both lines survive and the last one is acted on.
  *
- *   `end`  — the line waits and becomes the next turn (the old behavior);
- *   `step` — it is folded into the running turn between two steps.
- *
- * What is measured: whether the second line reaches the chat before the first
- * turn's answer, whether both lines survive, and how many steps each mode used.
+ * What is measured: how long the visitor waited between saying the second line
+ * and seeing it carried out, how many answers were said, and how many steps the
+ * turn took.
  * Speech is synthesized first and sent through the socket the microphone uses,
  * so STT is in the loop — the line is heard, not typed.
  *
- * Usage: `QUEUE_MODE=end bun run queue`, `QUEUE_MODE=step bun run queue [--scenario correction]`.
+ * Usage: `bun run queue [--scenario follow-up|correction|two]`.
  */
 import { startViewer } from "./harness";
 import { config } from "../src/web/config";
@@ -28,7 +27,7 @@ type Line = { at: number; text: string };
 const SCENARIOS: Record<string, { typed: string; voice: Line[]; want: RegExp }> = {
   "follow-up": {
     typed: "Открой Accounts и найди AFP Supply",
-    voice: [{ at: 400, text: "и открой её запись" }],
+    voice: [{ at: 400, text: "и открой эту запись" }],
     want: /opened AFP Supply|запись AFP Supply/i,
   },
   correction: {
@@ -51,7 +50,6 @@ const arg = (name: string): string => {
   return at > -1 ? (process.argv[at + 1] ?? "") : "";
 };
 const only = arg("--scenario");
-const mode = process.env.QUEUE_MODE === "step" ? "step" : "end";
 
 if (!process.env.OPENROUTER_API_KEY) {
   console.error("queue: OPENROUTER_API_KEY is required (speech in calls the provider)");
@@ -145,8 +143,8 @@ try {
 
     const turns = (await viewer.turnCount()) - turnsBefore;
     // How long the visitor waited to see their last words carried out: from the
-    // row that says it, to the step that does it. That is the number the modes
-    // differ by, and the only one a visitor can feel.
+    // row that says it, to the step that does it — the only number a visitor
+    // can feel.
     const saidAt = events.lastIndexOf(users.at(-1) ?? "");
     const doneAt = events.findIndex(
       (event, index) => index > saidAt && !event.startsWith("user: ") && scenario.want.test(event),
@@ -154,7 +152,7 @@ try {
     const reaction = doneAt > -1 && saidAt > -1 ? stamped[doneAt]!.at - stamped[saidAt]!.at : -1;
     const answers = events.filter((event) => event.startsWith("agent: ")).length;
 
-    console.log(`\n--- ${name} [${mode}]`);
+    console.log(`\n--- ${name}`);
     console.log(stamped.map((entry) => `${String(entry.at).padStart(6)}ms ${entry.event.slice(0, 90)}`).join("\n"));
     console.log(`reaction ${reaction}ms · ${answers} answer line(s) · ${turns} turn(s)`);
 
@@ -174,5 +172,5 @@ try {
 }
 
 const failed = results.filter((result) => !result.ok);
-console.log(`\nqueue [${mode}]: ${failed.length ? `FAIL (${failed.length} of ${results.length})` : `PASS (${results.length} checks)`}`);
+console.log(`\nqueue: ${failed.length ? `FAIL (${failed.length} of ${results.length})` : `PASS (${results.length} checks)`}`);
 process.exit(failed.length ? 1 : 0);

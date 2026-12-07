@@ -461,13 +461,10 @@ function applyLanguage(code: unknown): void {
 let turnBusy = false;
 /**
  * Lines the visitor said while a turn was running, in the order they were said.
- * Nothing is dropped and nothing interrupts yet: where a line is inserted is
- * `QUEUE_MODE`'s decision, not the page's.
+ * A turn folds them in at its next step boundary; anything it could not reach
+ * becomes the next turn, so nothing is dropped and nothing interrupts.
  */
 const pendingLines: { text: string; ws: Bun.ServerWebSocket<unknown> }[] = [];
-/** `end` — the line becomes the next turn (today's behavior); `step` — it is
- *  put between the running turn's steps. */
-const QUEUE_MODE = process.env.QUEUE_MODE === "step" ? "step" : "end";
 const llm: Llm | null = config.voice.apiKey
   ? openRouterLlm({ apiKey: config.voice.apiKey, baseUrl: config.voice.baseUrl, model: config.voice.agentModel })
   : null;
@@ -1177,12 +1174,9 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, sh
       // Lines from a turn whose page is gone are dropped instead of landing in
       // the new visit's chat.
       say: (kind, text) => (gen === generation ? emit(kind, text) : Promise.resolve()),
-      // Where the line said during a turn is inserted: between steps, or not at
-      // all (it becomes the next turn, see drainQueue).
-      pending:
-        QUEUE_MODE === "step"
-          ? () => pendingLines.splice(0).map((line) => line.text)
-          : undefined,
+      // A line said during the turn is offered between steps; the model decides
+      // whether to fold it into what is left or finish the current task first.
+      pending: () => pendingLines.splice(0).map((line) => line.text),
     });
     daily.take(dayKey());
     saveUsage();

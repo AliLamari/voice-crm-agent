@@ -385,27 +385,31 @@ already transcribed. The visitor's row appears in the chat the moment it is
 heard, not when it is finally used — the row is a record of the conversation, not
 of the turn's internal order.
 
-Where a queued line goes is `QUEUE_MODE`, so the two can be compared on the same
-scenario (`bun run queue`, TESTING):
+The queue is drained at two places in `runTurn`, and nowhere else:
 
-- `end` (default) — the line becomes the next turn, one after another; this is
-  the old behavior, now without losing lines.
-- `step` — `runTurn` drains the queue after each batch of tool calls and folds
-  it into the running turn: the model decides to adjust what is left, or to
-  finish the current step first. It is also checked before a final answer is
-  said, so a correction that arrives while the answer is being written supersedes
-  it instead of being answered over.
+- **after each batch of tool calls** — the line goes into the conversation as the
+  visitor's speech, and the model decides on its next call whether to fold it
+  into what is left or finish the current step first;
+- **before a final answer is said** — a line that arrived while the answer was
+  being written supersedes it, so the visitor is not answered over after they
+  have already moved on. This one matters: without it the answer to a stale
+  question is spoken and the correction waits for a whole turn.
+
+Anything the turn never reached at a boundary is shifted off the queue after the
+turn and becomes the next turn, so no line is dropped.
 
 The injected line is a `user` message that says who said it and when: "said while
 you were working… takes precedence… never redo a finished step". The prompt rule
 says the same thing, because a message is not a contract.
 
-Measured on the queue gate, one run each: a follow-up ("open its record") was
-acted on in **2.2 s inside the turn** with `step` against **9.8 s and an extra
-turn** with `end`. A correction ("no, contracts instead") still takes ~3.5–12.8 s
-with `step`: sometimes it folds at the next boundary, sometimes the model has
-already started answering and it becomes the next turn. The end state is right in
-every run; the variance is the model's, not the queue's.
+Measured on the queue gate (`bun run queue`): a follow-up ("open its record") is
+acted on in ~1.4 s inside the running turn, with one answer; before this it took
+~10 s and an extra turn. A correction ("no, contacts instead") takes 3.5–13 s:
+sometimes it folds at the next boundary, sometimes the model has already begun to
+answer and it becomes the next turn. The end state is right in every run; the
+variance is the model's, not the queue's. The third candidate — a new line
+cancelling the rest of the turn — was not built: it throws away work, and on a
+demo where half a form is made of it, the visitor would see it all dropped.
 
 **Speech, not volume.** The browser runs Silero VAD v6 (`@ricky0123/vad-web` over
 `onnxruntime-web`, both served from `node_modules` at `/vendor/vad/`) inside an
