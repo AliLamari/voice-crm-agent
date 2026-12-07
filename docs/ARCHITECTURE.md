@@ -588,6 +588,27 @@ detail view URL carries the record id (`#<Scope>/view/<id>`); the gate stores
 that URL and `verify` reloads it. A value that is not shown is reported as
 missing, never assumed.
 
+### Leaving a form
+
+A hash-router moves the URL before the view: leaving a form with unsaved edits
+sets `location.hash` to the new route *and* raises `.modal.dialog-confirm`
+("Are you sure you want to leave the form?"), with the form still on screen
+behind it. `crm/navigate.ts` therefore waits for the view, not for the URL:
+`settle()` polls the page, and when the prompt it raised belongs to a form we
+were leaving (`fromForm`, from the URL at the start) it clicks the prompt's own
+`button[data-name="confirm"]` — the visitor's request to go somewhere is the
+answer — then waits for the prompt to go and the route to match. Anything else
+staying up is reported as `page-error` with the dialog's own words, so the model
+asks instead of claiming it opened a page. The result carries `droppedDraft`, and
+the tool says "left the unsaved form". `goHome()` no longer trusts the hash
+alone: Home means empty hash **and** no prompt **and** no `.record` — the hash
+was already empty while the previous page was still on screen, which is how a
+Start after a reload kept the old form.
+
+The reader gives the prompt's answers their own roles from `data-name`
+(`confirm`/`cancel`), because the labels belong to the app's language: "Yes"
+used to arrive as role `other`.
+
 ## 9b. The pointer layer
 
 `crm/pointer.ts` draws the agent's hand and the visitor's hover frame **inside

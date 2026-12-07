@@ -553,9 +553,21 @@ function resetForPage(): void {
 async function goHome(): Promise<void> {
   if (!ready || !session) return;
   // Already there: a route change would repaint the dashboard for nothing.
-  const atHome = await session.page.evaluate(() => !location.hash).catch(() => false);
+  // The hash alone is not proof — leaving a dirty form moves the hash first and
+  // keeps the form (with its "leave?" prompt) on screen, which is how a visitor
+  // pressed Start after a reload and still saw the previous page.
+  const atHome = await session.page
+    .evaluate(() => {
+      if (location.hash) return false;
+      const prompt = [...document.querySelectorAll(".modal.dialog-confirm")].some(
+        (node) => (node as HTMLElement).offsetWidth > 0,
+      );
+      return !prompt && !document.querySelector(".record");
+    })
+    .catch(() => false);
   if (atHome) return;
-  await openSection(session.page, "#").catch(() => {});
+  const home = await openSection(session.page, "#").catch(() => null);
+  if (home && !home.ok) console.log(`home: ${home.message}`);
 }
 
 // The map is read once: it changes only when the crawler runs, and a turn must
@@ -694,17 +706,20 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
           return { ok: false, content: `${opened.code}: ${opened.message}`, log: opened.message, as: "error" };
         }
         // Moving away leaves whatever draft was on screen behind; say so instead
-        // of pretending it is still there.
+        // of pretending it is still there. The app asks first when the form has
+        // unsaved edits — `openSection` answered that question, and its own word
+        // is stronger evidence than the gate's guess.
         const dropped = gate.snapshot().open;
         if (dropped) gate.close();
+        const leftForm = opened.value.droppedDraft;
         return {
           ok: true,
           content: JSON_RESULT({
             section: found.section.label,
             about: found.section.what ?? null,
-            draftDropped: dropped,
+            draftDropped: dropped || leftForm,
           }),
-          log: `opened ${found.section.label}${dropped ? " (draft dropped)" : ""}`,
+          log: `opened ${found.section.label}${leftForm ? " (left the unsaved form)" : dropped ? " (draft dropped)" : ""}`,
         };
       }
       case "readPage": {

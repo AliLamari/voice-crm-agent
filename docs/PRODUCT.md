@@ -262,6 +262,11 @@ is our own.
 - A date and a time are one value: "08.12.2026 12:00" fills both controls of the
   field, the calendar closes behind it, and the end of a range is set after its
   start. The duration is the app's own arithmetic, never typed by the agent.
+- "Open Calendar" from a form with unsaved edits leaves the form: the app's own
+  "are you sure you want to leave?" is answered by the request that asked to go
+  there, and the agent says the draft was not saved. Nothing is saved on the way
+  out — a save still needs an explicit yes. `Start` after a reload always lands
+  on Home, even when the previous visit left a form open.
 - An unrelated question is answered from the current section and the map
   without losing the draft.
 - The agent never claims success it has not verified. If verification fails, it

@@ -270,6 +270,16 @@ function hoverScript(input: { accent: string }): void {
     current = null;
     draw(null);
   });
+  // A button that goes away (a dialog closed under the hand) takes its frame
+  // with it: nothing moves the pointer, so without this the frame stayed on the
+  // screen where the button used to be.
+  window.setInterval(() => {
+    if (!current) return;
+    if (!current.isConnected || current.getClientRects().length === 0) {
+      current = null;
+      draw(null);
+    }
+  }, 250);
   window.addEventListener("resize", () => {
     if (current?.isConnected) draw(current);
   });

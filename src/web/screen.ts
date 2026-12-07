@@ -90,6 +90,19 @@ export type Screen = {
 const MAX_ROWS = 30;
 const MAX_CELLS = 4;
 
+/**
+ * A dialog's own vocabulary: Espo marks the two answers with `data-name`, and
+ * the label alone cannot say which is which — it is written in the app's
+ * language, not the visitor's. "Yes" used to arrive as role "other", so the
+ * model had no way to tell a confirmation from a button it did not know.
+ */
+export function dialogRole(dataName: string): "confirm" | "cancel" | "" {
+  if (dataName === "confirm") return "confirm";
+  if (dataName === "cancel") return "cancel";
+  return "";
+}
+
+
 export async function readScreen(page: Page): Promise<Screen> {
   const screen = (await page.evaluate(
     ({ maxRows, maxCells }) => {
@@ -460,9 +473,12 @@ export async function readScreen(page: Page): Promise<Screen> {
               ? action
               : "other";
         // Dialog buttons carry no data-action; their label is the only signal,
-        // and only "Create" and "Cancel" change what the agent may do.
+        // and only "Create" and "Cancel" change what the agent may do. Espo's
+        // own prompt marks its answers with data-name, which is language-free.
+        const marked = where === "dialog" ? dialogRole(element.getAttribute("data-name") ?? "") : "";
         const role =
-          where === "dialog" && byAttribute === "other"
+          marked ||
+          (where === "dialog" && byAttribute === "other"
             ? /^create$/i.test(label)
               ? "create"
               : /^cancel$/i.test(label)
@@ -470,7 +486,7 @@ export async function readScreen(page: Page): Promise<Screen> {
                 : "other"
             : action === "delete" || /^remove$|^delete$/i.test(label)
               ? "destructive"
-              : byAttribute;
+              : byAttribute);
         const id = `a${actions.length + 1}`;
         element.setAttribute("data-agent-handle", id);
         actions.push({ id, label, role: roleHint ?? role, where });
