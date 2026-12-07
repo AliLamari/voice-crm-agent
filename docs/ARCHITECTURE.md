@@ -701,6 +701,17 @@ started, and a manual choice is kept in `localStorage` so a reload does not undo
 it. No detector runs on the audio: a phrase like "open cases" cannot be told
 from Dutch or German, and a wrong guess is worse than a chosen default.
 
+The same row carries `notice`: the fifteen sentences the server says on its own,
+without the model — the turn budget, another visitor driving the browser, a mic
+that is off, a recording that is too long, a failed turn. They are read through
+`notice(key)` at the moment they are said, so a refusal follows the picker; the
+technical reason (`OPENROUTER_API_KEY is not set`, an exception) goes to the
+console in English. A table test checks every row against the English key set and
+rejects a row copied from English. Measured on a single engine with the daily cap
+spent: a Russian chat got "дневной лимит демо исчерпан — спасибо, что
+попробовали", an English one "the demo's budget for today is used up — thanks
+for trying it".
+
 **When the guess is still wrong.** Measured: `gpt-4o-mini-transcribe` transcribes
 the spoken language even when a wrong `language` hint is forced (Russian audio
 with `language: "en"` came back as `"Открой контакты."`), so the recognizer is not
@@ -976,7 +987,7 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `crm.profile` | `.browser-profile` | keeps the demo session across restarts |
 | `voice.model` | `elevenlabs/eleven-flash-v2.5` | low-latency conversational TTS, $40/1M chars |
 | `voice.suggestModel` | `anthropic/claude-haiku-5.5` | writes the three next-line chips; one tiny call per turn |
-| language table | 8 rows | `src/web/languages.ts`: code, label, English name, ElevenLabs voice, greeting, three openers |
+| language table | 8 rows | `src/web/languages.ts`: code, label, English name, ElevenLabs voice, greeting, three openers, 15 notices |
 | `voice.dailyChars` | 60 000 | paid characters per day (≈$2.4), cache misses only, persisted |
 | `voice.sttModel` | `openai/gpt-4o-mini-transcribe` | one request per utterance, ~$0.003/min |
 | `voice.sttTurns` | 300 | hard cap on transcribed utterances per process |

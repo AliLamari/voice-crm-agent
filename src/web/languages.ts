@@ -72,6 +72,29 @@ export type UiStrings = {
   startAgain: string;
 };
 
+/**
+ * Every sentence the demo says to a visitor on its own, without the model: a
+ * refusal, a limit, a missing microphone. English until each language has its
+ * own line — a Russian chat that answers a Russian question with an English
+ * refusal reads as a broken demo.
+ */
+export type Notice =
+  | "notRunning"
+  | "anotherVisitor"
+  | "agentOff"
+  | "stillWorking"
+  | "voiceBudget"
+  | "tooManyTurns"
+  | "speechOff"
+  | "speechFailed"
+  | "sttOff"
+  | "sttBudget"
+  | "sttBusy"
+  | "recordingTooLong"
+  | "heardNothing"
+  | "sttFailed"
+  | "turnFailed";
+
 export type Language = {
   /** ISO 639-1, as the speech recognizer and the voice model take it. */
   code: string;
@@ -83,6 +106,8 @@ export type Language = {
   voice: string;
   greeting: string;
   openers: [string, string, string];
+  /** What the server says in the chat when the model is not the one speaking. */
+  notice: Record<Notice, string>;
   ui: UiStrings;
 };
 
@@ -95,6 +120,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Hi, I'm the EspoCRM demo agent. I can open sections, find records, fill in forms, or answer questions about the page.",
     openers: ["What is this page?", "Create a contact", "What can you do?"],
+    notice: {
+      notRunning: 'the demo is not running — press Start',
+      anotherVisitor: 'another visitor is driving this browser',
+      agentOff: 'the agent is off right now — nothing can answer',
+      stillWorking: 'still working on the previous line',
+      voiceBudget: "the demo's budget for today is used up — thanks for trying it",
+      tooManyTurns: 'too many turns in a minute; wait a moment',
+      speechOff: 'the voice is off right now; the answers are in the chat',
+      speechFailed: 'the answer could not be spoken; it is in the chat',
+      sttOff: 'speech input is off right now — type the line instead',
+      sttBudget: 'speech input for this demo is used up — type the line instead',
+      sttBusy: 'still transcribing the previous line; say it again in a moment',
+      recordingTooLong: 'that recording is too long; keep it under a minute',
+      heardNothing: 'nothing was heard in that line — try again',
+      sttFailed: 'that line could not be transcribed — try again',
+      turnFailed: 'the answer failed; say the line again',
+    },
     ui: {
       live: "live",
       connecting: "connecting…",
@@ -153,6 +195,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Hallo, ich bin der EspoCRM-Demo-Agent. Ich kann Bereiche öffnen, Datensätze finden, Formulare ausfüllen oder Fragen zur Seite beantworten.",
     openers: ["Was ist diese Seite?", "Einen Kontakt erstellen", "Was kannst du?"],
+    notice: {
+      notRunning: 'die Demo läuft nicht — klicken Sie auf „Start“',
+      anotherVisitor: 'ein anderer Besucher steuert gerade diesen Browser',
+      agentOff: 'der Agent ist gerade aus — niemand kann antworten',
+      stillWorking: 'ich arbeite noch an der letzten Zeile',
+      voiceBudget: 'das Tagesbudget der Demo ist aufgebraucht — danke fürs Ausprobieren',
+      tooManyTurns: 'zu viele Zeilen in einer Minute — einen Moment bitte',
+      speechOff: 'die Stimme ist gerade aus; die Antworten stehen im Chat',
+      speechFailed: 'die Antwort konnte nicht gesprochen werden; sie steht im Chat',
+      sttOff: 'die Spracherkennung ist gerade aus — schreiben Sie die Zeile',
+      sttBudget: 'die Spracherkennung dieser Demo ist aufgebraucht — schreiben Sie die Zeile',
+      sttBusy: 'die letzte Zeile wird noch transkribiert; sagen Sie sie gleich noch einmal',
+      recordingTooLong: 'die Aufnahme ist zu lang; halten Sie sie unter einer Minute',
+      heardNothing: 'in dieser Zeile war nichts zu hören — versuchen Sie es noch einmal',
+      sttFailed: 'diese Zeile konnte nicht transkribiert werden — versuchen Sie es noch einmal',
+      turnFailed: 'die Antwort ist fehlgeschlagen; sagen Sie die Zeile noch einmal',
+    },
     ui: {
       live: "live",
       connecting: "verbinde…",
@@ -211,6 +270,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Bonjour, je suis l'agent de démonstration EspoCRM. Je peux ouvrir des sections, trouver des enregistrements, remplir des formulaires ou répondre à des questions sur la page.",
     openers: ["Qu'est-ce que cette page ?", "Créer un contact", "Que sais-tu faire ?"],
+    notice: {
+      notRunning: "la démo n'est pas lancée — cliquez sur « Démarrer »",
+      anotherVisitor: 'un autre visiteur pilote ce navigateur',
+      agentOff: "l'agent est éteint pour le moment — personne ne peut répondre",
+      stillWorking: 'je travaille encore sur la ligne précédente',
+      voiceBudget: "le budget du jour pour la démo est épuisé — merci d'avoir essayé",
+      tooManyTurns: 'trop de lignes en une minute — patientez un instant',
+      speechOff: 'la voix est coupée pour le moment ; les réponses sont dans le chat',
+      speechFailed: "la réponse n'a pas pu être dite ; elle est dans le chat",
+      sttOff: 'la reconnaissance vocale est coupée — écrivez la ligne',
+      sttBudget: 'la reconnaissance vocale de cette démo est épuisée — écrivez la ligne',
+      sttBusy: 'je transcris encore la ligne précédente ; répétez dans un instant',
+      recordingTooLong: "l'enregistrement est trop long ; restez sous une minute",
+      heardNothing: "je n'ai rien entendu dans cette ligne — réessayez",
+      sttFailed: "cette ligne n'a pas pu être transcrite — réessayez",
+      turnFailed: 'la réponse a échoué ; répétez la ligne',
+    },
     ui: {
       live: "en direct",
       connecting: "connexion…",
@@ -269,6 +345,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Hola, soy el agente de demostración de EspoCRM. Puedo abrir secciones, buscar registros, rellenar formularios o responder preguntas sobre la página.",
     openers: ["¿Qué es esta página?", "Crear un contacto", "¿Qué puedes hacer?"],
+    notice: {
+      notRunning: 'la demo no está en marcha — pulsa «Empezar»',
+      anotherVisitor: 'otro visitante está controlando este navegador',
+      agentOff: 'el agente está apagado ahora mismo — nadie puede responder',
+      stillWorking: 'sigo trabajando en la línea anterior',
+      voiceBudget: 'el presupuesto de hoy de la demo se ha agotado — gracias por probarla',
+      tooManyTurns: 'demasiadas líneas en un minuto — espera un momento',
+      speechOff: 'la voz está apagada ahora mismo; las respuestas están en el chat',
+      speechFailed: 'no se pudo decir la respuesta; está en el chat',
+      sttOff: 'el reconocimiento de voz está apagado — escribe la línea',
+      sttBudget: 'el reconocimiento de voz de esta demo se ha agotado — escribe la línea',
+      sttBusy: 'aún estoy transcribiendo la línea anterior; repítela en un momento',
+      recordingTooLong: 'la grabación es demasiado larga; que dure menos de un minuto',
+      heardNothing: 'no he oído nada en esa línea — inténtalo otra vez',
+      sttFailed: 'no se pudo transcribir esa línea — inténtalo otra vez',
+      turnFailed: 'la respuesta falló; repite la línea',
+    },
     ui: {
       live: "en vivo",
       connecting: "conectando…",
@@ -327,6 +420,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Ciao, sono l'agente demo di EspoCRM. Posso aprire sezioni, trovare record, compilare moduli o rispondere a domande sulla pagina.",
     openers: ["Che cos'è questa pagina?", "Crea un contatto", "Cosa sai fare?"],
+    notice: {
+      notRunning: 'la demo non è avviata — premi «Avvia»',
+      anotherVisitor: 'un altro visitatore sta usando questo browser',
+      agentOff: "l'agente è spento in questo momento — nessuno può rispondere",
+      stillWorking: 'sto ancora lavorando alla riga precedente',
+      voiceBudget: 'il budget di oggi della demo è esaurito — grazie per averla provata',
+      tooManyTurns: 'troppe righe in un minuto — aspetta un momento',
+      speechOff: 'la voce è spenta in questo momento; le risposte sono in chat',
+      speechFailed: 'non è stato possibile dire la risposta; è in chat',
+      sttOff: 'il riconoscimento vocale è spento — scrivi la riga',
+      sttBudget: 'il riconoscimento vocale di questa demo è esaurito — scrivi la riga',
+      sttBusy: 'sto ancora trascrivendo la riga precedente; ripetila tra un attimo',
+      recordingTooLong: 'la registrazione è troppo lunga; resta sotto il minuto',
+      heardNothing: 'non ho sentito nulla in quella riga — riprova',
+      sttFailed: 'non è stato possibile trascrivere quella riga — riprova',
+      turnFailed: 'la risposta è fallita; ripeti la riga',
+    },
     ui: {
       live: "in diretta",
       connecting: "connessione…",
@@ -385,6 +495,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Hallo, ik ben de EspoCRM-demoagent. Ik kan secties openen, records vinden, formulieren invullen of vragen over de pagina beantwoorden.",
     openers: ["Wat is deze pagina?", "Een contact aanmaken", "Wat kun je?"],
+    notice: {
+      notRunning: 'de demo loopt niet — klik op ‘Start’',
+      anotherVisitor: 'een andere bezoeker bestuurt deze browser',
+      agentOff: 'de agent staat uit — er kan niemand antwoorden',
+      stillWorking: 'ik ben nog met de vorige regel bezig',
+      voiceBudget: 'het dagbudget van de demo is op — bedankt voor het proberen',
+      tooManyTurns: 'te veel regels in een minuut — wacht even',
+      speechOff: 'de stem staat uit; de antwoorden staan in de chat',
+      speechFailed: 'het antwoord kon niet worden uitgesproken; het staat in de chat',
+      sttOff: 'spraakherkenning staat uit — typ de regel',
+      sttBudget: 'de spraakherkenning van deze demo is op — typ de regel',
+      sttBusy: 'ik ben de vorige regel nog aan het transcriberen; zeg het zo nog eens',
+      recordingTooLong: 'de opname is te lang; houd het onder een minuut',
+      heardNothing: 'ik hoorde niets in die regel — probeer het nog eens',
+      sttFailed: 'die regel kon niet worden getranscribeerd — probeer het nog eens',
+      turnFailed: 'het antwoord mislukte; zeg de regel nog eens',
+    },
     ui: {
       live: "live",
       connecting: "verbinden…",
@@ -443,6 +570,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Cześć, jestem agentem demonstracyjnym EspoCRM. Mogę otwierać sekcje, znajdować rekordy, wypełniać formularze lub odpowiadać na pytania o stronę.",
     openers: ["Co to za strona?", "Utwórz kontakt", "Co potrafisz?"],
+    notice: {
+      notRunning: 'demo nie jest uruchomione — kliknij „Start”',
+      anotherVisitor: 'inny gość steruje teraz tą przeglądarką',
+      agentOff: 'agent jest teraz wyłączony — nikt nie odpowie',
+      stillWorking: 'wciąż pracuję nad poprzednim zdaniem',
+      voiceBudget: 'dzienny limit demo został wyczerpany — dziękujemy za próbę',
+      tooManyTurns: 'za dużo zdań w ciągu minuty — chwilkę proszę',
+      speechOff: 'mowa jest teraz wyłączona; odpowiedzi są w czacie',
+      speechFailed: 'nie udało się wypowiedzieć odpowiedzi; jest w czacie',
+      sttOff: 'rozpoznawanie mowy jest wyłączone — wpisz zdanie',
+      sttBudget: 'limit rozpoznawania mowy w tym demo się skończył — wpisz zdanie',
+      sttBusy: 'wciąż przepisuję poprzednie zdanie — powtórz za chwilę',
+      recordingTooLong: 'nagranie jest za długie; zmieść się w minucie',
+      heardNothing: 'nic nie usłyszałem w tym zdaniu — spróbuj jeszcze raz',
+      sttFailed: 'nie udało się przepisać tego zdania — spróbuj jeszcze raz',
+      turnFailed: 'odpowiedź się nie udała; powtórz zdanie',
+    },
     ui: {
       live: "na żywo",
       connecting: "łączenie…",
@@ -501,6 +645,23 @@ export const LANGUAGES: Language[] = [
     greeting:
       "Здравствуйте, я демо-агент EspoCRM. Я могу открывать разделы, находить записи, заполнять формы и отвечать на вопросы о странице.",
     openers: ["Что это за страница?", "Создать контакт", "Что ты умеешь?"],
+    notice: {
+      notRunning: 'демо не запущено — нажмите «Начать»',
+      anotherVisitor: 'этим браузером сейчас управляет другой гость',
+      agentOff: 'агент сейчас выключен — ответить некому',
+      stillWorking: 'ещё работаю над прошлой фразой',
+      voiceBudget: 'дневной лимит демо исчерпан — спасибо, что попробовали',
+      tooManyTurns: 'слишком много фраз за минуту — подождите немного',
+      speechOff: 'озвучка сейчас выключена; ответы — в чате',
+      speechFailed: 'не удалось озвучить ответ; он есть в чате',
+      sttOff: 'распознавание речи сейчас выключено — напишите фразу в чат',
+      sttBudget: 'лимит распознавания в этой демонстрации исчерпан — напишите фразу в чат',
+      sttBusy: 'ещё расшифровываю прошлую фразу — повторите через мгновение',
+      recordingTooLong: 'запись слишком длинная; уложитесь в минуту',
+      heardNothing: 'в этой фразе ничего не расслышал — попробуйте ещё раз',
+      sttFailed: 'не удалось расшифровать фразу — попробуйте ещё раз',
+      turnFailed: 'ответ не получился; повторите фразу',
+    },
     ui: {
       live: "в эфире",
       connecting: "подключение…",

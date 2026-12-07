@@ -199,7 +199,10 @@ Two regions:
   line spoken in another language is recognised (the recognizer copes with the
   language hint), but the reply stays in the chosen language — one stray Russian
   word used to turn every later answer Russian, and the model mirrors whichever
-  language it is answering unless told again each turn.
+  language it is answering unless told again each turn. The demo's own lines in
+  the chat follow the same picker: a refusal — the turn budget, a missing
+  microphone, a recording that is too long — arrives in the visitor's language,
+  while the technical reason stays in the console for whoever runs it.
 - **Suggestions are written from the screen**, not from a fixed list: after
   every answer a small model proposes three short lines for what is on screen
   now ("Show recent activity", "What is this record?"), and the strip swaps to

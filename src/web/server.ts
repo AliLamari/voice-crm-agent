@@ -22,7 +22,7 @@ import {
   typeInto,
   type SaveAnswer,
 } from "./act";
-import { LANGUAGES, languageFor } from "./languages";
+import { LANGUAGES, languageFor, type Notice } from "./languages";
 import {
   findGroup,
   findSection,
@@ -260,11 +260,15 @@ let speechMuted = false;
 const speechWaiters = new Map<number, () => void>();
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Silent falls back to a readable pause: a line nobody hears still needs time. */
-async function silentOnce(reason: string): Promise<void> {
+/**
+ * Silent falls back to a readable pause: a line nobody hears still needs time.
+ * The chat gets the visitor's language; the console keeps the technical reason.
+ */
+async function silentOnce(detail: string, key: Notice): Promise<void> {
+  console.error(detail);
   if (!speech.warned) {
     speech.warned = true;
-    await emit("error", reason);
+    await emit("error", notice(key));
   }
   await sleep(900);
 }
@@ -274,11 +278,11 @@ async function speak(text: string): Promise<void> {
   if (!config.voice.tts) return;
   if (speechMuted) return; // the line is already in the chat; nothing to synth
   const { apiKey, baseUrl, model } = config.voice;
-  if (!apiKey) return silentOnce("speech is off: OPENROUTER_API_KEY is not set");
+  if (!apiKey) return silentOnce("speech is off: OPENROUTER_API_KEY is not set", "speechOff");
   if (!clients.size) return; // nobody to hear it; do not spend on it
   // The characters are charged per day, so a long-lived server recovers at
   // midnight instead of going quiet for good.
-  if (dailyChars.left < text.length) return silentOnce("speech budget for today is used up");
+  if (dailyChars.left < text.length) return silentOnce("speech budget for today is used up", "voiceBudget");
 
   const started = Date.now();
   let result;
@@ -287,7 +291,7 @@ async function speak(text: string): Promise<void> {
     result = await synthesize(text, { apiKey, baseUrl, model, voice: language.voice, language: language.code });
   } catch (error) {
     console.error(`speech failed after ${Date.now() - started}ms: ${error instanceof Error ? error.message : String(error)}`);
-    await emit("error", `speech failed: ${error instanceof Error ? error.message : String(error)}`);
+    await emit("error", notice("speechFailed"));
     await sleep(600);
     return;
   }
@@ -319,26 +323,27 @@ async function speak(text: string): Promise<void> {
 // and the transcript goes into the same chat the typed line writes to.
 const stt = { turns: config.voice.sttTurns, warned: false, busy: false };
 
-async function noteInput(ws: Bun.ServerWebSocket<unknown>, reason: string): Promise<void> {
+async function noteInput(ws: Bun.ServerWebSocket<unknown>, key: Notice, detail: string): Promise<void> {
   // The viewer who just spoke gets an answer every time; the banner in the
   // shared transcript is written once.
-  tell(ws, reason);
+  console.error(detail);
+  tell(ws, notice(key));
   if (stt.warned) return;
   stt.warned = true;
-  await emit("error", reason);
+  await emit("error", notice(key));
 }
 
 async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
   const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
-  if (!config.voice.stt) return noteInput(ws, "speech recognition is off: VOICE_STT=off");
-  if (!apiKey) return noteInput(ws, "agent off: OPENROUTER_API_KEY is not set");
-  if (stt.turns <= 0) return noteInput(ws, "speech input budget for this process is used up");
+  if (!config.voice.stt) return noteInput(ws, "sttOff", "speech recognition is off: VOICE_STT=off");
+  if (!apiKey) return noteInput(ws, "agentOff", "agent off: OPENROUTER_API_KEY is not set");
+  if (stt.turns <= 0) return noteInput(ws, "sttBudget", "speech input budget for this process is used up");
   // Every early return has to answer: the page shows "transcribing…" until a
   // turn, a transcript or an error arrives, and a silent drop would leave it
   // there forever.
-  if (stt.busy) return tell(ws, "still transcribing the previous line; say it again in a moment");
+  if (stt.busy) return tell(ws, notice("sttBusy"));
   if (typeof message.mime !== "string" || typeof message.data !== "string") return;
-  if (message.data.length > 4_000_000) return tell(ws, "that recording is too long; keep it under a minute");
+  if (message.data.length > 4_000_000) return tell(ws, notice("recordingTooLong"));
 
   const audio = Buffer.from(message.data, "base64");
   if (audio.byteLength < 1_500) return; // a click, not speech
@@ -367,7 +372,7 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
       // Silence, a click, or the model echoing its own prompt: no turn, and
       // nothing spoken back — that loop is how a quiet room spends money.
       console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B ${first.text.length}c`);
-      return tell(ws, "nothing was heard in that line — try again");
+      return tell(ws, notice("heardNothing"));
 
     }
     // The words are not logged: the card promises nothing said is stored, and
@@ -378,7 +383,7 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(`stt failed: ${reason}`);
-    await emit("error", `speech input failed: ${reason}`);
+    await emit("error", notice("sttFailed"));
   } finally {
     stt.busy = false;
   }
@@ -408,6 +413,8 @@ const gate = new DraftGate();
 // page chooses, the configured default applies.
 let languageCode = languageFor(config.voice.sttLanguage).code;
 const currentLanguage = () => languageFor(languageCode);
+/** The demo's own words in the chat, in the language the visitor chose. */
+const notice = (key: Notice) => currentLanguage().notice[key];
 /** A conversation whose one fixed line — the language — matches the session. */
 const freshConversation = () => newConversation(systemPromptFor(currentLanguage().name));
 let conversation: LlmMessage[] = freshConversation();
@@ -1065,7 +1072,7 @@ async function publishSuggestions(): Promise<void> {
 async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): Promise<void> {
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
-  if (sessionState !== "live") return tell(ws, "the demo is not running — press Start");
+  if (sessionState !== "live") return tell(ws, notice("notRunning"));
 
   // The line is shown even when the turn is refused: a chat that silently
   // swallows what was said reads as broken.
@@ -1075,12 +1082,12 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
   if (id === undefined) return;
   const now = Date.now();
   const holder = lease.holder(now);
-  if (holder !== null && holder !== id) return tell(ws, "another visitor is driving this browser");
+  if (holder !== null && holder !== id) return tell(ws, notice("anotherVisitor"));
 
-  if (!llm) return tell(ws, "agent off: OPENROUTER_API_KEY is not set");
-  if (turnBusy) return tell(ws, "still working on the previous line");
-  if (!daily.allow(dayKey(now))) return tell(ws, "the demo's voice budget for today is used up");
-  if (!budget.allow(now)) return tell(ws, "too many turns in a minute; wait a moment");
+  if (!llm) return tell(ws, notice("agentOff"));
+  if (turnBusy) return tell(ws, notice("stillWorking"));
+  if (!daily.allow(dayKey(now))) return tell(ws, notice("voiceBudget"));
+  if (!budget.allow(now)) return tell(ws, notice("tooManyTurns"));
 
   lease.claim(id, now);
 
@@ -1123,8 +1130,8 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
       `turn ${Date.now() - started}ms llm $${summary.cost.toFixed(5)} left today ${daily.left}`,
     );
   } catch (error) {
-    await emit("error", `agent failed: ${error instanceof Error ? error.message : String(error)}`);
-    console.log(`turn failed ${Date.now() - started}ms`);
+    await emit("error", notice("turnFailed"));
+    console.error(`turn failed ${Date.now() - started}ms: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     if (gen === generation) {
       turnBusy = false;
