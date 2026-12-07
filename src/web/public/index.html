@@ -2348,6 +2348,15 @@
         send({ type: "mouse", action: "up", ...toPage(event) });
       });
 
+      // Leaving the picture also has to reach the CRM: the coordinates we send
+      // are clamped to the viewport, so the last move still lands on whatever
+      // sits at the edge and its frame would hang there.
+      const pointerLeft = () => send({ type: "mouse", action: "leave" });
+      canvas.addEventListener("pointerleave", pointerLeft);
+      canvas.addEventListener("pointerout", (event) => { if (!event.relatedTarget) pointerLeft(); });
+      window.addEventListener("blur", pointerLeft);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) pointerLeft(); });
+
       // Trackpad gestures arrive as dozens of small deltas, sometimes faster
       // than the frame rate. Summing them per frame reproduces what Chromium
       // would receive from a physical trackpad and keeps the scroll exact.

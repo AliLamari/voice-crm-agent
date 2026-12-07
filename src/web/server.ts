@@ -1672,9 +1672,9 @@ try {
 
 type MouseMessage = {
   type: "mouse";
-  action: "move" | "down" | "up" | "wheel";
-  x: number;
-  y: number;
+  action: "move" | "down" | "up" | "wheel" | "leave";
+  x?: number;
+  y?: number;
   dy?: number;
   dx?: number;
   /** WheelEvent.deltaMode: 0 pixels, 1 lines, 2 pages. Lines need a real height. */
@@ -1821,9 +1821,14 @@ const requireCdp = (): CDPSession => {
 /** Forwards one pointer event; motion precedes a press so the click lands where the user aimed. */
 async function applyMouse(message: MouseMessage): Promise<void> {
   const target = requirePage();
-  const x = clamp(message.x, VIEWPORT.width);
-  const y = clamp(message.y, VIEWPORT.height);
   pendingInputAt = Date.now();
+  if (message.action === "leave") {
+    // The visitor left the picture: the frame in the CRM must go with them.
+    await target.evaluate(() => (window as unknown as { __agentHoverClear?: () => void }).__agentHoverClear?.());
+    return;
+  }
+  const x = clamp(message.x ?? pointerAt.x, VIEWPORT.width);
+  const y = clamp(message.y ?? pointerAt.y, VIEWPORT.height);
 
   switch (message.action) {
     case "move":

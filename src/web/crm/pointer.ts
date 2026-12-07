@@ -204,7 +204,11 @@ export async function highlightTarget(page: Page, target: Locator, ms = HOLD_MS)
  * the only message is a state flip, and only when it flips.
  */
 function hoverScript(input: { accent: string }): void {
-  const view = window as unknown as { __agentHover?: (on: boolean) => void; __agentHoverReady?: boolean };
+  const view = window as unknown as {
+    __agentHover?: (on: boolean) => void;
+    __agentHoverClear?: () => void;
+    __agentHoverReady?: boolean;
+  };
   if (view.__agentHoverReady) return;
   view.__agentHoverReady = true;
 
@@ -286,9 +290,20 @@ function hoverScript(input: { accent: string }): void {
     },
     { capture: true, passive: true },
   );
-  document.addEventListener("pointerleave", () => {
+  // The hand is gone. Everything that can mean "not over the page any more"
+  // clears the frame, because the last clamped move still targets the element
+  // at the edge and would leave it framed for good.
+  const clear = () => {
     current = null;
     draw(null);
+  };
+  view.__agentHoverClear = clear;
+  document.addEventListener("pointerleave", clear);
+  // A tab switch or a click into the browser chrome takes the pointer away
+  // without a pointer event on this document.
+  window.addEventListener("blur", clear);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clear();
   });
   // A button that goes away (a dialog closed under the hand) takes its frame
   // with it: nothing moves the pointer, so without this the frame stayed on the
