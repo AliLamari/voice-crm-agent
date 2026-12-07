@@ -504,7 +504,9 @@ export async function readScreen(page: Page): Promise<Screen> {
         element.setAttribute("data-agent-handle", id);
         actions.push({ id, label, role: roleHint ?? role, where });
       };
-      for (const element of document.querySelectorAll(".page-header .header-buttons [data-action]")) addAction(element, "page");
+      // The whole header, not just its button row: a calendar's Today/Week/Month
+      // switcher also lives here, and "change the calendar view" was impossible.
+      for (const element of document.querySelectorAll(".page-header [data-action]")) addAction(element, "page");
       // A tab strip (Preferences' Locale/User Interface, a record's Stream) is
       // buttons with data-tab. Without it the fields on other tabs are not just
       // invisible, they are unreachable, and a settings page looks poorer.
@@ -546,6 +548,14 @@ export async function readScreen(page: Page): Promise<Screen> {
       const messages = [...document.querySelectorAll(".record .cell.has-error")]
         .map((cell) => text(cell.querySelector(".field-error")) || `${cell.getAttribute("data-name") ?? "field"} is invalid`)
         .slice(0, 5);
+      // An error page is the page's whole content: "403 — You don't have access
+      // to this area". Without it the agent said nothing at all on a screen it
+      // had no way to read.
+      const errorHeading = document.querySelector("h1.text-5em");
+      if (errorHeading) {
+        const errorBody = text(errorHeading.closest(".panel-body") ?? errorHeading.parentElement);
+        if (errorBody) messages.push(errorBody.slice(0, 240));
+      }
 
       // An open dialog is part of the screen: its words and its buttons. Without
       // this the CRM's "discard changes?" or "similar contact exists" prompt is

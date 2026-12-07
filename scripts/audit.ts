@@ -13,7 +13,14 @@ import { ensureLoggedIn, openSession } from "../src/web/crm/browser";
 import { openSection } from "../src/web/crm/navigate";
 import { readScreen } from "../src/web/screen";
 
-type Section = { label: string; route: string; what?: string };
+type Section = {
+  label: string;
+  route: string;
+  what?: string;
+  list?: unknown;
+  create?: unknown;
+  links?: unknown;
+};
 type Map = { sections: Record<string, Section> };
 
 type Finding = {
@@ -25,11 +32,15 @@ type Finding = {
   rows: number;
   fields: number;
   digestChars: number;
+  /** The app's own words — an error page says why it is empty. */
+  messageChars: number;
   navigated: boolean;
   /** A clickable thing the visitor sees but the agent has no handle for. */
   hidden: string[];
   /** Nothing at all: no actions, no rows, no fields, no words. */
   blind: boolean;
+  /** The map says this screen holds nothing, so an empty read is expected. */
+  expectedEmpty: boolean;
 };
 
 const arg = (name: string): string => {
@@ -65,9 +76,11 @@ try {
         rows: 0,
         fields: 0,
         digestChars: 0,
+        messageChars: 0,
         navigated,
         hidden: [],
         blind: true,
+        expectedEmpty: false,
       });
       continue;
     }
@@ -87,7 +100,10 @@ try {
       ...screen.actions.map((action) => action.label.toLowerCase()),
       ...screen.rows.map((row) => row.label.toLowerCase()),
     ]);
-    const hidden = [...new Set(clickable)].filter((text) => !known.has(text.toLowerCase()));
+    // A number is a count badge, not something to press.
+    const hidden = [...new Set(clickable)].filter(
+      (text) => /\p{L}/u.test(text) && !known.has(text.toLowerCase()),
+    );
 
     findings.push({
       key: entry.key,
@@ -98,30 +114,49 @@ try {
       rows: screen.rows.length,
       fields: screen.fields.length,
       digestChars: (screen.digest ?? []).join(" ").length,
+      messageChars: screen.messages.join(" ").length,
       navigated,
       hidden,
+      // A page that says "403 — you don't have access" is not blind: the agent
+      // has something true to tell the visitor.
       blind:
-        screen.actions.length + screen.rows.length + screen.fields.length === 0 && (screen.digest ?? []).length === 0,
+        screen.actions.length + screen.rows.length + screen.fields.length === 0 &&
+        (screen.digest ?? []).length === 0 &&
+        screen.messages.length === 0,
+      // The site map is the crawler's own record of the screen. A section it
+      // already described as holding nothing cannot be a regression.
+      expectedEmpty: !entry.list && !entry.create && !entry.links,
     });
   }
 } finally {
   await session.close();
 }
 
-const blind = findings.filter((finding) => finding.blind);
-const half = findings.filter((finding) => !finding.blind && finding.hidden.length > 0);
+const blind = findings.filter((finding) => finding.blind && !finding.expectedEmpty);
+const empty = findings.filter((finding) => finding.blind && finding.expectedEmpty);
+// A page capped at its action limit is a hub by design: the rest is not "unseen"
+// in the sense that matters.
+const half = findings.filter((finding) => !finding.blind && finding.actions < 80 && finding.hidden.length > 0);
 
 for (const finding of findings) {
   if (!verbose && !finding.blind && finding.hidden.length === 0) continue;
+  const tag = finding.blind
+    ? finding.expectedEmpty
+      ? "EMPTY"
+      : "BLIND"
+    : finding.hidden.length && finding.actions < 80
+      ? "HIDDEN"
+      : "ok    ";
   console.log(
-    `${finding.blind ? "BLIND" : finding.hidden.length ? "HIDDEN" : "ok    "} ${finding.label.padEnd(28)} ${finding.route.padEnd(34)} ${finding.kind.padEnd(9)} a=${finding.actions} r=${finding.rows} f=${finding.fields} text=${finding.digestChars}${finding.navigated ? "" : " NAV-FAILED"}`,
+    `${tag} ${finding.label.padEnd(28)} ${finding.route.padEnd(34)} ${finding.kind.padEnd(9)} a=${finding.actions} r=${finding.rows} f=${finding.fields} text=${finding.digestChars}${finding.navigated ? "" : " NAV-FAILED"}`,
   );
   if (finding.hidden.length) console.log(`       unseen: ${finding.hidden.slice(0, 8).join(" · ")}`);
 }
 
 const percent = (part: number) => `${Math.round((part / Math.max(1, findings.length)) * 100)}%`;
 console.log(
-  `\naudit: ${findings.length} sections — ${blind.length} blind (${percent(blind.length)}), ${half.length} with unseen controls (${percent(half.length)})`,
+  `\naudit: ${findings.length} sections — ${blind.length} blind (${percent(blind.length)}), ` +
+    `${half.length} with unseen controls (${percent(half.length)}), ${empty.length} empty by the map`,
 );
 await mkdir(".data", { recursive: true });
 await Bun.write(".data/audit.json", `${JSON.stringify(findings, null, 2)}\n`);

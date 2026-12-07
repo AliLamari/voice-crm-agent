@@ -304,7 +304,9 @@ is our own.
   — is answered from its own words; the agent does not search there and does not
   open another section because a search found nothing.
 - The agent never claims success it has not verified. If verification fails, it
-  says what it sees.
+  says what it sees. An access or not-found page is content too: "403 — you don't
+  have access to this area" is read as the page's own message, so the agent says
+  it instead of inventing a description from the site map.
 
 ### 6.2b Pointing — the arrow, the frame and "where is X"
 
