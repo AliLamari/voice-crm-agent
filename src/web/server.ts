@@ -3,7 +3,7 @@ import { config } from "./config";
 import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
 import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
-import { foreignScript, looksLikeSpeech, transcribe } from "../voice/stt";
+import { looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
 import { DraftGate, isNo, isYes } from "../core/gate";
 import { DriverLease } from "../core/lease";
@@ -340,6 +340,9 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
   if (!config.voice.stt) return noteInput(ws, "sttOff", "speech recognition is off: VOICE_STT=off");
   if (!apiKey) return noteInput(ws, "agentOff", "agent off: OPENROUTER_API_KEY is not set");
   if (stt.turns <= 0) return noteInput(ws, "sttBudget", "speech input budget for this process is used up");
+  // The day's wallet covers transcription too: a fresh process used to hand out
+  // 300 more requests no matter what the day had already spent.
+  if (!daily.allow(dayKey())) return noteInput(ws, "sttBudget", "the day's wallet is spent: no speech input");
   // Every early return has to answer: the page shows "transcribing…" until a
   // turn, a transcript or an error arrives, and a silent drop would leave it
   // there forever.
@@ -358,9 +361,9 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     let text = first.text;
     let ms = first.ms;
     let rescued = false;
-    // Echoes and invented scripts are both "nothing usable here": the chosen
-    // language may be the wrong hint, so one retry without it is allowed.
-    const unusable = (value: string) => !looksLikeSpeech(value, sttPrompt) || Boolean(foreignScript(value));
+    // An echo is "nothing usable here": the chosen language may be the wrong
+    // hint, so one retry without it is allowed.
+    const unusable = (value: string) => !looksLikeSpeech(value, sttPrompt);
     if (unusable(text)) {
       // The chosen language may simply be the wrong one for this voice, and a
       // forced hint then yields nothing at all. Without a hint the model
@@ -373,6 +376,8 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
       }
     }
     stt.turns -= 1;
+    daily.take(dayKey());
+    saveUsage();
 
     // How long the visitor held the floor, measured by the page.
     const saidMs = typeof message.ms === "number" ? message.ms : 0;
@@ -391,9 +396,6 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     };
 
     if (!looksLikeSpeech(text, sttPrompt)) return await unheard("echo");
-    const script = foreignScript(text);
-    // A recognizer that hears a door answers in Chinese; no visitor speaks it.
-    if (script) return await unheard(`script=${script}`);
     // The words are not logged: the card promises nothing said is stored, and
     // under systemd the console is a file. A length still tells an empty
     // transcript from a wrong one.
@@ -407,6 +409,9 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     stt.busy = false;
   }
 }
+
+/** What an unintelligible line becomes in the chat: a convention, not a word. */
+const INAUDIBLE = "<inaudible>";
 
 async function emit(kind: EventKind, text: string): Promise<void> {
   const event = { at: Date.now(), kind, text };
@@ -712,6 +717,25 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
     const page = session.page;
 
     switch (name) {
+      case "inaudible": {
+        // The model decided the line made no sense; the chat must not present
+        // invented words as something the visitor said. The row is rewritten in
+        // place, so the conversation still shows that they spoke.
+        const line = [...events].reverse().find((event) => event.kind === "user");
+        if (!line) return { ok: true, content: "say you did not catch it and ask to repeat", log: "nothing to mark" };
+        // A model that calls it twice in one turn must not mark the line twice.
+        if (line.text === INAUDIBLE) {
+          return { ok: true, content: "the line already reads <inaudible>; ask them to repeat", log: "" };
+        }
+        line.text = INAUDIBLE;
+        broadcast(JSON.stringify({ type: "event", at: line.at, kind: "user", text: INAUDIBLE, replace: true }));
+        console.log("inaudible: the visitor's line was replaced in the chat");
+        return {
+          ok: true,
+          content: `the line now reads "${INAUDIBLE}"; say in one short sentence that you did not catch it and ask them to repeat, without repeating any of its words`,
+          log: "heard nothing intelligible",
+        };
+      }
       case "navigate": {
         if (!siteMap) {
           return { ok: false, content: "no site map: run `bun run crawl` first", log: "no site map", as: "error" };

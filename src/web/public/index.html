@@ -942,6 +942,16 @@
        * is evidence, not speech.
        */
       function addEvent(event) {
+        // The agent decided a line was not words at all: the row it already
+        // wrote is replaced, not duplicated.
+        if (event.replace) {
+          const rows = log.querySelectorAll(".msg.user");
+          const last = rows[rows.length - 1];
+          if (last) {
+            last.textContent = event.text;
+            return;
+          }
+        }
         let node;
         // The transcript landed, or the line was refused: either way this window
         // is over.

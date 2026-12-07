@@ -792,20 +792,28 @@ silent microphone: 4 s of silence sends 0 utterances, a 900 ms tone sends 1, and
 the resulting prompt echo is logged as `stt … ignored`, with no turn and no
 spoken reply.
 
-**A script nobody speaks is not a command.** A recognizer handed noise invents
-words in its own script — Chinese for a door, Hangul for a chair — and a turn on
-that line would click through the CRM on a hallucination. `foreignScript` reads
-the alphabets: Latin and Cyrillic are the two the eight offered languages use and
-always pass (a Russian visitor may also say "AFP Supply"); two letters of Han,
-Kana, Hangul, Arabic, Hebrew, Greek, Thai or Devanagari reject the line. The
-rejection reuses the echo path — one retry without the language hint, then no
-turn — and the page's own clip length decides the words: a clip under
-`UNHEARD_MS` (1 000 ms) is dropped in silence with a `{type:"unheard"}` that only
-closes the "transcribing…" state, a longer one gets the same localized "did not
-catch that — try again" as an empty transcript. The transcript text is never
-logged, only the reason and the lengths: `stt 812ms ru ignored 2400ms 19000B 0c
-script=han`. Measured with Chinese speech synthesized by our own TTS and played
-into a fake microphone (see TESTING, "A script nobody speaks").
+**A line that is not words is marked, not acted on.** A recognizer handed noise
+invents a sentence — Chinese for a door, Turkish for a chair — and there is no
+deterministic test for "this is not speech": a script check only sees alphabets
+(a Turkish hallucination is Latin, like English), and a language detector costs a
+call and still fails on a two-word command. The judgment therefore stays with the
+model, and the screen is kept honest a different way: when the line does not read
+as an instruction or a question about this CRM, the model calls `inaudible`, the
+server rewrites **that visitor's last line in the chat** to `<inaudible>` and
+broadcasts the replacement, and the answer is one short sentence asking them to
+say it again — never a repeat of the invented words. The transcript text itself
+is never logged. The rule is in the prompt, and `inaudible` is a tool, so the
+replacement is deterministic even though the judgment is not; prose is never
+parsed to guess whether an answer meant "I did not catch that". Measured with
+speech synthesized by our own TTS and played into a fake microphone: Chinese
+speech → the row became `<inaudible>`, the answer asked to repeat in Russian, and
+the CRM was not touched (see TESTING, "A line that is not words").
+
+The echo gate above stays deterministic on purpose: it is not a judgment about
+meaning, it is the model quoting its own prompt back. A rejected clip keeps the
+length rule — under 700 ms of voiced sound it is dropped in silence with a
+`{type:"unheard"}` that only closes the "transcribing…" state, longer gets the
+localized "did not catch that".
 
 **Privacy.** With a key set, recorded audio leaves the machine for OpenRouter,
 and only then. Without a key no microphone is offered at all.

@@ -7,6 +7,15 @@ export const TOOL_SCHEMA = [
   {
     type: "function",
     function: {
+      name: "inaudible",
+      description:
+        "Use when the line you were given is not an instruction or a question about this CRM: gibberish, a fragment of a word, a stray sound, words nobody here speaks. It replaces the visitor's line in the chat with <inaudible>. Then ask them in one short sentence to say it again. Never act on such a line, never guess what it meant, and never repeat its words.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "navigate",
       description:
         "Open any section of the app by its name (Home, Contacts, Accounts, Calendar…). Use it when the user asks to go somewhere.",
