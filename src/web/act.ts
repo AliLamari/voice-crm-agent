@@ -503,6 +503,43 @@ export async function highlightOnScreen(page: Page, target: string): Promise<Act
 }
 
 /**
+ * Espo paints the view before its data lands: opening a mail folder shows "No
+ * Data" for a moment, and a read in that window said "the folder is empty" while
+ * two drafts were on their way. So a click that can repaint a list waits for the
+ * list itself: rows on screen and not growing, the app's own "nothing here"
+ * standing still, or the list gone for good (the click opened a form).
+ */
+async function settleList(page: Page): Promise<void> {
+  const view = () =>
+    page
+      .evaluate(() => {
+        const list = Boolean(document.querySelector(".list-container, .list"));
+        const rows = document.querySelectorAll(".list-row").length;
+        const empty = Boolean(document.querySelector(".no-data"));
+        const busy = document.querySelectorAll(".list-container .spinner, .list-container .loading").length;
+        return { list, rows, empty, busy };
+      })
+      .catch(() => null);
+
+  let last = "";
+  let steady = 0;
+  const deadline = Date.now() + 2_500;
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(80);
+    const now = await view();
+    if (!now) return;
+    const signature = now.list ? `${now.rows}|${now.empty}|${now.busy}` : "gone";
+    steady = signature === last ? steady + 1 : 0;
+    last = signature;
+    // Data is up. An empty list is believed once it has stood still, and so is
+    // a list that went away — but the second takes longer, because a view swap
+    // can drop the container for a few frames before the new one mounts.
+    if (steady >= 3 && (now.rows > 0 || now.empty)) return;
+    if (steady >= 6 && !now.list) return;
+  }
+}
+
+/**
  * Presses the button behind a handle. Saving is not here on purpose: a submit
  * goes through `submit`, which needs a confirmed draft, so no click can bypass
  * the gate.
@@ -545,7 +582,24 @@ export async function clickAction(
       return failure("stale", `"${action.label}" is no longer on screen as ${actionId}; read the screen again`);
     }
 
+    // Was there a list before the click at all? A toolbar button on a form
+    // cannot repaint one, and waiting for it would only add delay.
+    const before = await page
+      .evaluate(() => ({
+        list: Boolean(document.querySelector(".list-container, .list")),
+        hash: location.hash,
+      }))
+      .catch(() => ({ list: false, hash: "" }));
     await clickWithPointer(page, target, { timeout: 10_000 });
+    // A button that changes the view — a folder, a tab, "Show more" — has not
+    // finished when its click returns: the data lands a moment later. A route
+    // change is the app fetching a new view, so let that request land first; the
+    // old "No Data" stays on screen until it does.
+    if (before.list && action.where !== "dialog") {
+      const after = await page.evaluate(() => location.hash).catch(() => before.hash);
+      if (after !== before.hash) await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => {});
+      await settleList(page);
+    }
     return { ok: true, value: { label: action.label, role: action.role, where: action.where } };
   } catch (error) {
     return failure("page-error", messageOf(error));

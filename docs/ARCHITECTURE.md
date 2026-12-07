@@ -562,7 +562,15 @@ Three layers, so the EspoCRM specifics stay readable and the engine stays genera
   settings page, which saves in place — the Save button going and the CRM's own
   "You have not modified the record" for a no-op. `saveResult` reports a
   in-place save as "applied the change" and a no-op as "unchanged", because a
-  save that worked must never be described as a failed record save. A date-time
+  save that worked must never be described as a failed record save. A click that
+  can repaint a list waits for the list, not for the click: Espo paints the new
+  view before its data lands (opening the Drafts folder shows "No Data" for a
+  moment), and a read in that window said "the folder is empty" while two drafts
+  were on their way. When the hash changed, the app's fetch is allowed to land
+  (`networkidle`, 3 s cap) and then the list must stand still — rows up, or its
+  own "nothing here" — before the next read. Measured: a folder click returns in
+  ~370 ms with the rows already in the DOM; before, the read 4 ms later saw an
+  empty list. A date-time
   cell is two controls with one value: `type` splits "08.12.2026 12:00" in
   `datetime.ts` (pure, table-tested), commits the date through the widget
   (`change` + `update` + `hide` — hiding without the commit writes the old date
