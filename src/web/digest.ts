@@ -21,8 +21,12 @@ const clean = (line: string) => line.replace(/\s+/g, " ").trim();
  * a line with no word in it ("·", "12", "—") is layout, not content.
  */
 export function digestLines(lines: string[], options: DigestOptions = {}): string[] {
-  const maxChars = options.maxChars ?? 600;
-  const maxLines = options.maxLines ?? 8;
+  // A month of calendar events is ~1k characters and a stream ~3k: a 600/8 cap
+  // cut the calendar to eight events plus "…", and the model then guessed at the
+  // rest. Matched to the list's row cap — the whole visible page is cheaper than
+  // a second read that cannot find anything.
+  const maxChars = options.maxChars ?? 3_000;
+  const maxLines = options.maxLines ?? 60;
   const kept: string[] = [];
   const seen = new Set<string>();
 

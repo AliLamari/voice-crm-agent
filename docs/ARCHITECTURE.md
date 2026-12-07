@@ -478,16 +478,19 @@ editable textarea with no cell), which is why only cell fields count.
 A list is read as it is loaded: the CRM shows its first page (eight rows in the
 demo), `total` carries the real count, and the foot's `Show more` is exposed as
 a `list` action, so the model can click it and read again instead of declaring
-the rest invisible. The snapshot holds up to 30 rows.
+the rest invisible. The snapshot holds up to 60 rows (~2–2.5k tokens).
 
 What is read follows the role of the region, not the size of the page.
 Structure first: fields, rows, actions and the app's messages. Text is added
 only where structure says nothing — a dashboard, a calendar, a stream, a board —
-as `digest`: up to eight lines of the visible content, with the menu, the
+as `digest`: up to 60 lines / 3 000 characters of the visible content, with the menu, the
 footer, controls, hidden tabs, column headers and anything already reported as a
-row or a field removed, and a closing `…` when the cap cut the rest. Measured:
-Home went from 183 characters of nothing to 433 of real stream entries, while
-Contacts stayed at 4.2k of structured data with no digest at all. A board has no
+row or a field removed, and a closing `…` when the cap cut the rest. The cap is
+the list's: a month of events is ~1k characters, and the old 600/8 read eight
+events out of nine and left the rest behind `…`. Measured now: Calendar 19 lines
+(771 B), Stream 22 (1.4 kB), Home 56 (2.3 kB) — all complete, no marker. Before
+the cap, Home went from 183 characters of nothing to 433 of real stream entries,
+while Contacts stayed at 4.2k of structured data with no digest at all. A board has no
 pagination, so its own `.total-count` is the total — without it the model counted
 the eight cards on screen and answered "eight" for forty-two.
 

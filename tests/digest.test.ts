@@ -33,6 +33,18 @@ describe("digestLines", () => {
     ]);
   });
 
+  test("a month of events fits in one read, and a flood is still capped", () => {
+    // A calendar month is ~1k characters; the old 600/8 default dropped the
+    // last events behind "…" and the model answered from the excerpt.
+    const month = Array.from({ length: 30 }, (_, i) => `Meeting ${i + 1} with a supplier about pricing`);
+    expect(digestLines(month)).toEqual(month);
+
+    const flood = Array.from({ length: 90 }, (_, i) => `Stream entry ${i + 1} about a closed case`);
+    const read = digestLines(flood);
+    expect(read).toHaveLength(61);
+    expect(read.at(-1)).toBe("…");
+  });
+
   test("lines are capped, and a capped digest says it is an excerpt", () => {
     const lines = ["one line", "two line", "three line", "four line"];
     expect(digestLines(lines, { maxLines: 2 })).toEqual(["one line", "two line", "…"]);
