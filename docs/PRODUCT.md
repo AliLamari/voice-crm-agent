@@ -279,7 +279,9 @@ page**, so it is part of the streamed picture at any canvas size:
 
 - Before every click, typing and section change the arrow glides to the target
   (~300 ms) and only then does the action happen; a click leaves a short green
-  wave. The arrow is a plain black pointer with a white outline — no name tag.
+  wave. The arrow is the agent's own: the demo's green with a white outline and
+  a soft shadow, never the operating system's black pointer, so the visitor can
+  tell it from their own hand at a glance. No name tag.
 - Whatever the **visitor's own mouse** is over that can be pressed gets a thin
   green frame and a faint fill, and the panel's cursor becomes a hand. A field,
   a link, a card and a menu item all count; nothing else does.

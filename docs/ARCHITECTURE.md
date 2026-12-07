@@ -617,8 +617,9 @@ shows, so one DOM element is all it takes: no pixel work, no second coordinate
 system to keep in sync, and the same pixels at every canvas size.
 
 - **The arrow.** `installLayer` appends one fixed `#agent-pointer` host
-  (`pointer-events: none`, `z-index: 2147483647`) with an SVG arrow, a ring and a
-  ripple. It is installed lazily before each action, so a Backbone repaint or a
+  (`pointer-events: none`, `z-index: 2147483647`) with an SVG arrow (the demo's
+  green on a white outline — a black arrow is indistinguishable from the
+  visitor's own cursor), a ring and a ripple. It is installed lazily before each action, so a Backbone repaint or a
   full reload cannot leave the page without it. `pointAt` scrolls the target into
   view, reads its box, and animates the arrow there in ~300 ms
   (`requestAnimationFrame` with an ease-out and a timer floor for a parked page).

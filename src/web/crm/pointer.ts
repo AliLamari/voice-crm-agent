@@ -47,8 +47,10 @@ function installLayer(input: { accent: string }): void {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
   host.innerHTML = [
-    `<svg width="20" height="26" viewBox="0 0 20 26" style="position:absolute;left:0;top:0;overflow:visible;transition:opacity 180ms ease-out;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35))">`,
-    `<path d="M3 2 L3 20.5 L7.6 15.6 L10.6 22.6 L13.4 21.4 L10.5 14.6 L16.6 14.2 Z" fill="#111418" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+    // Green, not the operating system's black: the visitor must never mistake
+    // the agent's hand for their own. Same accent as the ring and the click.
+    `<svg width="22" height="28" viewBox="0 0 20 26" style="position:absolute;left:0;top:0;overflow:visible;transition:opacity 180ms ease-out;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.4))">`,
+    `<path d="M3 2 L3 20.5 L7.6 15.6 L10.6 22.6 L13.4 21.4 L10.5 14.6 L16.6 14.2 Z" fill="${input.accent}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
     `<div data-role="ring" style="position:absolute;display:none;box-sizing:border-box;border:2px solid ${input.accent};border-radius:6px;background:rgba(47,168,107,0.12)"></div>`,
     `<div data-role="ripple" style="position:absolute;display:none;box-sizing:border-box;border:2px solid ${input.accent};border-radius:50%"></div>`,
   ].join("");
