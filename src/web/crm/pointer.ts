@@ -60,6 +60,22 @@ function installLayer(input: { accent: string }): void {
   const ring = host.querySelector('[data-role="ring"]') as HTMLElement;
   const ripple = host.querySelector('[data-role="ripple"]') as HTMLElement;
   let ringTimer = 0;
+  let idleTimer = 0;
+  const IDLE_MS = 4_000;
+
+  // The hand is not a permanent ornament. After a few quiet seconds it fades,
+  // and the next move, ring or click brings it back; a ring or a wave on screen
+  // means something is still being shown, so the hand stays while they run.
+  const resetIdle = () => {
+    window.clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(() => {
+      if (ring.style.display === "block" || ripple.style.display === "block") {
+        resetIdle();
+        return;
+      }
+      arrow.style.opacity = "0";
+    }, IDLE_MS);
+  };
 
   view.__agentPointer = {
     x: window.innerWidth * 0.5,
@@ -71,6 +87,7 @@ function installLayer(input: { accent: string }): void {
       arrow.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
       // A move is a hand doing something: whatever it was left over is over.
       arrow.style.opacity = "1";
+      resetIdle();
     },
     ring(box, ms) {
       ring.style.display = "block";
@@ -80,8 +97,10 @@ function installLayer(input: { accent: string }): void {
       ring.style.height = `${box.height + 8}px`;
       window.clearTimeout(ringTimer);
       if (ms > 0) ringTimer = window.setTimeout(() => (ring.style.display = "none"), ms);
+      resetIdle();
     },
     ripple(x, y) {
+      resetIdle();
       const started = performance.now();
       const spread = (at: number, size: number, alpha: number) => {
         ripple.style.display = "block";
@@ -101,6 +120,7 @@ function installLayer(input: { accent: string }): void {
     },
   };
   view.__agentPointer?.place(window.innerWidth * 0.5, window.innerHeight * 0.62);
+  resetIdle();
   // The button under the hand can go away on its own (a dialog closing, a list
   // repainting). A pointer floating over nothing reads as a glitch, so it fades
   // until the next move puts it somewhere real.
