@@ -20,7 +20,8 @@
     "server": "bun run src/web/server.ts",
     "chaos": "bun run scripts/session-chaos.ts",
     "queue": "bun run scripts/queue.ts",
-    "dialogue": "bun run scripts/dialogue.ts"
+    "dialogue": "bun run scripts/dialogue.ts",
+    "brief": "bun run scripts/brief.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
