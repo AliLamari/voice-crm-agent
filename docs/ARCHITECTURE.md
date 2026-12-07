@@ -540,7 +540,13 @@ Three layers, so the EspoCRM specifics stay readable and the engine stays genera
   hub's links (`.admin-content-section a[href^="#"]`) are actions like any other,
   with `role: "tab"` for the former; without them Preferences and Administration
   were pages the agent could see but not enter. The site hints — `data-name`,
-  `.field`, `data-action`, selectize — live in that one `evaluate`. The mailbox
+  `.field`, `data-action`, selectize — live in that one `evaluate`. A screen with
+  no list (a calendar, Home, a stream) hands its own words as `digest`, labelled
+  `digestFrom` ("the page's own words (Calendar)"): unlabelled, the model read its
+  own page as metadata, answered "this page has no list" and went looking for
+  what it already had. Up to 60 rows are read at once (~2–2.5k tokens); "Show
+  more" remains for the rest, and a page that is nothing but controls (the
+  Administration hub, 69 links) still hands over no text. The mailbox
   sidebar (`.folders-container a[data-action="selectFolder"]`) is actions with
   `role: "folder"`, because an Emails section without its folders reads as an
   empty page: the section opens with "No Data" until a folder is chosen. A

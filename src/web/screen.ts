@@ -82,12 +82,16 @@ export type Screen = {
    * a calendar, a stream. Absent when rows or fields already carry the content.
    */
   digest?: string[];
+  /** Where `digest` came from, so the model knows it is the page's own content. */
+  digestFrom?: string;
   search: boolean;
 };
 
 // A list loads eight rows, then "Show more" appends the rest; the snapshot can
 // hold a full page of them, or the agent sees 8 of 27 and calls the rest lost.
-const MAX_ROWS = 30;
+// Enough of a list to answer from without a second read; "Show more" is still
+// there for the rest. 60 rows of four cells is ~2-2.5k tokens, measured.
+const MAX_ROWS = 60;
 const MAX_CELLS = 4;
 
 /**
@@ -551,9 +555,9 @@ export async function readScreen(page: Page): Promise<Screen> {
         // A form or a record reports its content as fields; a dialog is read as
         // a dialog. Everywhere else the words may be the only content there is.
         if (!(kind === "dashboard" || kind === "other")) return [];
-        // A page with a screenful of controls (the Administration hub has 69)
-        // already says what it holds; its text is those same words again.
-        if (actions.length >= 8) return [];
+        // A page that is nothing but controls (the Administration hub has 69
+        // links) already says what it holds; its text is those same words again.
+        if (actions.length >= 20) return [];
         const root = document.querySelector("#content") ?? document.querySelector(".content");
         if (!root) return [];
         // Rows, fields and controls are read elsewhere. Controls matter most:
@@ -626,6 +630,12 @@ export async function readScreen(page: Page): Promise<Screen> {
     const digest = digestLines(screen.digest);
     if (digest.length) screen.digest = digest;
     else delete screen.digest;
+  }
+  if (screen.digest) {
+    // What these lines are: without a label the model read its own page as
+    // metadata and went off to search for what it already had.
+    const where = screen.route === "#" ? "Home" : screen.route.replace(/^#/, "");
+    screen.digestFrom = `the page's own words (${where})`;
   }
 
   const handles = new Map<string, HandleIdentity>();

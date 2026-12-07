@@ -20,7 +20,11 @@ export async function searchList(
     .locator('.search-container input.text-filter, .search-container button[data-action="search"]')
     .count();
   if (!hasFilter) {
-    return { ok: false, code: "not-on-form", message: "this page has no list to search" };
+    return {
+      ok: false,
+      code: "not-on-form",
+      message: "this page has no list; its content is text — read the page and answer from it",
+    };
   }
 
   try {

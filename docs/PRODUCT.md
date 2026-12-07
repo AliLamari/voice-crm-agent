@@ -268,7 +268,9 @@ is our own.
   out — a save still needs an explicit yes. `Start` after a reload always lands
   on Home, even when the previous visit left a form open.
 - An unrelated question is answered from the current section and the map
-  without losing the draft.
+  without losing the draft. A page that has no list — a calendar, Home, a stream
+  — is answered from its own words; the agent does not search there and does not
+  open another section because a search found nothing.
 - The agent never claims success it has not verified. If verification fails, it
   says what it sees.
 
