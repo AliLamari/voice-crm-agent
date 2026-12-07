@@ -412,6 +412,10 @@
       .step.paused .chip { font-family: var(--sans); font-size: 11px; padding: 3px 9px; }
 
       .typing { align-self: flex-start; display: flex; gap: 4px; padding: 13px 14px; background: var(--bubble); border-radius: var(--r-md); border-bottom-left-radius: 6px; }
+      /* The same dots on the visitor's side: the line is being transcribed, so
+         their bubble is the one that is about to grow words. */
+      .typing.you { align-self: flex-end; background: var(--bubble-you); border-bottom-left-radius: var(--r-md); border-bottom-right-radius: 6px; }
+      .typing.you i { background: var(--ink-2); }
       .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s infinite; }
       .typing i:nth-child(2) { animation-delay: 0.15s; }
       .typing i:nth-child(3) { animation-delay: 0.3s; }
@@ -1053,15 +1057,42 @@
       let transcribing = false;
       let transcribingTimer = 0;
 
+      // The visitor's own dots while the recognizer works: the state line is too
+      // quiet to read, and this is the line the words will land in. Shown after a
+      // moment so a fast transcript does not flash a bubble.
+      let heardBubble = null;
+      let heardTimer = 0;
+      function showHeard() {
+        heardTimer = 0;
+        if (heardBubble || !transcribing) return;
+        heardBubble = document.createElement("div");
+        heardBubble.className = "typing you";
+        heardBubble.innerHTML = "<i></i><i></i><i></i>";
+        log.append(heardBubble);
+        log.scrollTop = log.scrollHeight;
+      }
+      function hideHeard() {
+        clearTimeout(heardTimer);
+        heardTimer = 0;
+        if (!heardBubble) return;
+        heardBubble.remove();
+        heardBubble = null;
+      }
+
       function setTranscribing(on) {
         transcribing = on;
         clearTimeout(transcribingTimer);
+        clearTimeout(heardTimer);
         if (on) {
+          heardTimer = setTimeout(showHeard, 200);
           transcribingTimer = setTimeout(() => {
             if (!transcribing) return;
             transcribing = false;
+            hideHeard();
             refreshNote();
           }, 12_000);
+        } else {
+          hideHeard();
         }
         refreshNote();
       }
