@@ -52,15 +52,24 @@ export async function searchList(
         await filter.fill(term.trim().slice(0, 120));
         await filter.press("Enter");
       }
-      await page.waitForFunction(
-        (previous) => {
-          const first = document.querySelector(".list-row");
-          const card = document.querySelector(".list-container .item[data-id]");
-          return `${document.querySelectorAll(".list-row").length}|${document.querySelectorAll(".list-container .item[data-id]").length}|${(first ?? card)?.textContent ?? ""}` !== previous;
-        },
-        before,
-        { timeout: 8_000 },
-      ).catch(() => {});
+      // Wait for the list to settle rather than to change: a search that
+      // legitimately finds nothing never changes anything, and waiting only for
+      // a change cost the full 8 s timeout on every empty result — measured on
+      // "Irving" in Contacts, twice in a row with the wildcard retry.
+      const deadline = Date.now() + 2_500;
+      let last = before;
+      let same = 0;
+      while (Date.now() < deadline) {
+        await page.waitForTimeout(100);
+        const now = await signature();
+        if (now === last) {
+          same += 1;
+          if (same >= 3) break;
+        } else {
+          last = now;
+          same = 0;
+        }
+      }
       return readScreen(page);
     };
 

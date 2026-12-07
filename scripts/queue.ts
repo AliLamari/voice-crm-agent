@@ -78,6 +78,11 @@ const heard = async (text: string) => {
   return { mime: speech.mime, data: Buffer.from(speech.audio).toString("base64") };
 };
 
+// The agent's spoken lines are played in real time, and a turn waits for the
+// playback to finish: with TTS on, every scenario stalls for the length of the
+// line. The gate is about turns and tools, so it runs the demo muted.
+process.env.VOICE_TTS = process.env.VOICE_TTS ?? "off";
+
 const viewer = await startViewer({ port: PORT, profile: PROFILE });
 const results: { name: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail: string) => {

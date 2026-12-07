@@ -417,6 +417,13 @@ record") is acted on 1.5 s after it is said, a correction ("no, contacts
 instead") 2.4 s, two quick clips 2.6 s. Before this, a line waited for the whole
 turn to finish — 10 s and an extra turn, and the stale answer was spoken first.
 
+**A search that finds nothing is not a reason to wait eight seconds.** The list
+filter used to be waited on by "the rows changed"; an empty result never changes
+anything, so every miss paid the full timeout, and the wildcard retry paid it
+twice — measured: `searchList("Irving")` on Contacts took 8.1 s, and two searches
+in a row took 16 s. It now waits for the list to settle (three quiet samples,
+2.5 s cap): the same searches take ~0.8 s.
+
 **Espo's own date controls are typed, not filled.** A birthday or a date-time
 control keeps its state in the widget (`autocomplete="espo-…"`), not in the
 input: `fill("23.03.1985")` looks right until the field is left, and then the

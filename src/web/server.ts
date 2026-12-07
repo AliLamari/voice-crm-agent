@@ -370,10 +370,13 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
  * to wait for.
  */
 async function settleAudio(): Promise<void> {
-  const deadline = Date.now() + 6_000;
+  const started = Date.now();
+  const deadline = started + 6_000;
   while ((audioBusy || audioQueue.length > 0) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  const waited = Date.now() - started;
+  if (waited > 200) console.log(`step waited ${waited}ms for the recognizer`);
 }
 
 /** One clip at a time, in the order they were spoken. */
@@ -446,7 +449,7 @@ async function transcribeUtterance(ws: Bun.ServerWebSocket<unknown>, message: Ut
     // though the agent may use it a few seconds later: the row is a record of
     // the conversation, not of the turn's internal order.
     await emit("user", text);
-    pendingLines.push({ text, ws });
+    pendingLines.push({ text, ws, via: "speech" });
     console.log(`stt ${ms}ms ${languageCode} queued ${text.length}c${turnBusy ? " behind a turn" : ""}`);
     if (turnBusy) ws.send(JSON.stringify({ type: "queued" }));
     // A turn already running folds the line in at its next step; otherwise this
@@ -501,12 +504,14 @@ function applyLanguage(code: unknown): void {
 let turnBusy = false;
 /** A turn is being started by `drainQueue` but has not set `turnBusy` yet. */
 let turnClaim = false;
+/** How the line being answered arrived: a typed line is never "inaudible". */
+let currentLineVia: "speech" | "text" = "text";
 /**
  * Lines the visitor said while a turn was running, in the order they were said.
  * A turn folds them in at its next step boundary; anything it could not reach
  * becomes the next turn, so nothing is dropped and nothing interrupts.
  */
-const pendingLines: { text: string; ws: Bun.ServerWebSocket<unknown> }[] = [];
+const pendingLines: { text: string; ws: Bun.ServerWebSocket<unknown>; via: "speech" | "text" }[] = [];
 const llm: Llm | null = config.voice.apiKey
   ? openRouterLlm({ apiKey: config.voice.apiKey, baseUrl: config.voice.baseUrl, model: config.voice.agentModel })
   : null;
@@ -773,6 +778,15 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<Too
 
     switch (name) {
       case "inaudible": {
+        if (currentLineVia === "text") {
+          // The visitor typed this line: it is exactly what they wrote, so it
+          // cannot be a misheard sentence. Answer it.
+          return {
+            ok: false,
+            content: "this line was typed, not heard — it is exactly what the visitor wrote; answer it",
+            log: "",
+          };
+        }
         // The transcript stays exactly as it was heard — the visitor's row is
         // their own speech, even when it came back as noise. What goes in the log
         // is the judgment: nothing intelligible. The answer asks for the line
@@ -1180,7 +1194,9 @@ async function handleUserTurn(
   text: string,
   shown = false,
   midTurn = false,
+  via: "speech" | "text" = "text",
 ): Promise<void> {
+  currentLineVia = via;
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   if (sessionState !== "live") return tell(ws, notice("notRunning"));
@@ -1196,7 +1212,7 @@ async function handleUserTurn(
   // speaking behave the same, which is also how the queue is tested.
   if (turnBusy) {
     if (!shown) await emit("user", clean);
-    pendingLines.push({ text: clean, ws });
+    pendingLines.push({ text: clean, ws, via: "text" });
     console.log(`turn queued ${clean.length}c behind a running turn`);
     ws.send(JSON.stringify({ type: "queued" }));
     return;
@@ -1243,7 +1259,7 @@ async function handleUserTurn(
       messages: conversation,
       text: `${clean}\n\n(Answer in ${currentLanguage().name} only, even if this line is in another language.${
         midTurn
-          ? " This line was said while you were working: the steps you already ran are in the conversation, so build on them and do not repeat finished work."
+          ? " This line was said while you were working: the steps you already ran are in the conversation, so build on them and do not repeat finished work. If the earlier request is unfinished, finish it or ask the visitor whether to continue — never leave it half done in silence."
           : ""
       })`,
       // Lines from a turn whose page is gone are dropped instead of landing in
@@ -1305,7 +1321,7 @@ async function drainQueue(gen: number): Promise<void> {
       const owner = holder === null ? undefined : [...clients].find((socket) => connectionIds.get(socket) === holder);
       const ws = owner ?? next.ws;
       if (ws.readyState !== 1) continue;
-      await handleUserTurn(ws, next.text, true, true);
+      await handleUserTurn(ws, next.text, true, true, next.via);
     }
   } finally {
     turnClaim = false;

@@ -19,7 +19,8 @@
     "crawl:nav": "bun run scripts/crawl-nav.ts",
     "server": "bun run src/web/server.ts",
     "chaos": "bun run scripts/session-chaos.ts",
-    "queue": "bun run scripts/queue.ts"
+    "queue": "bun run scripts/queue.ts",
+    "dialogue": "bun run scripts/dialogue.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
