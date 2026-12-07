@@ -59,8 +59,9 @@ export const config = {
     overscrollEffect: process.env.OSCROLL === "1",
     /**
      * Draws the agent's arrow, the click wave and the highlight ring inside the
-     * page, so they land in the stream. The demo supervisor turns it on; the
-     * gates leave it off and keep their timings.
+     * page, so they land in the stream. The demo supervisor turns it on. The
+     * dialogue gate turns it on too — `highlight` is what it tests — while the
+     * other gates leave it off to keep their timings.
      */
     pointer: process.env.CRM_POINTER === "1",
   },

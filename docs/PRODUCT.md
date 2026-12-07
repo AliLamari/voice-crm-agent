@@ -319,16 +319,24 @@ page**, so it is part of the streamed picture at any canvas size:
 - Whatever the **visitor's own mouse** is over that can be pressed gets a thin
   green frame and a faint fill, and the panel's cursor becomes a hand. A field,
   a link, a card and a menu item all count; nothing else does.
+- The composer's End control is a door icon, not the word "End": in Russian
+  "Завершить" took half the input, and the icon says the same thing in every
+  language. Its name and tooltip stay translated for screen readers.
 - "Where is the table?" is answered with the same frame, held for about six
   seconds, then it fades on its own. The agent says where it is in one sentence;
   it never answers that it cannot show something. When the answer is about a
   whole area — the list, the form, the toolbar, the menu, the folders — the frame
   goes around that area, so the visitor sees what the sentence is about.
 - The arrow fades out when the thing under it disappears (a dialog closing, a
-  list repainting) and comes back with the next action: a pointer parked over
-  nothing reads like a glitch.
+  list repainting) and after four quiet seconds with nothing to do; the next
+  move, ring or click wave brings it back. A pointer parked over nothing reads
+  like a glitch, and a hand that never leaves reads like a cursor.
+- Taking the visitor's mouse out of the picture — off the edge, out of the
+  window, to another tab — clears the frame, so the last element under the hand
+  is never left ringed. The page reports the departure; the CRM hides the frame.
 - The layer never intercepts input (`pointer-events: none`, top z-index) and is
-  on only in the demo: the gates run without it, so their timings do not change.
+  on only in the demo. The dialogue gate turns it on as well, because showing is
+  what it tests; the other gates leave it off so their timings do not change.
 
 ### 6.3 States
 

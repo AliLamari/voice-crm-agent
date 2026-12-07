@@ -16,7 +16,7 @@ detected, not silently reused).
 | Chips (live) | manual | after a turn the strip carries three lines about the current screen; on a create form they never invent names; a failed call clears the strip instead of showing the old screen's chips | ~1 min |
 | Voice | `bun run voice` | TTS → STT → agent turn → spoken reply, using real audio over the WebSocket the microphone uses | ~1 min, ~$0.03 |
 | Turns | `bun run queue` | a line said or typed during a turn: both reach the chat, the turn stops at its next step for it, and the end state is right. `TEXT=1` drives it through the composer instead of the recognizer — deterministic, free | ~2 min, ~$0.02 |
-| Dialogue | `bun run dialogue [--only name]` | twelve conversations typed through the composer, lines sent while a turn runs: a mid-turn mind change, details added during a form, a cancelled draft, a save with no yes, question → act, search refined, section switched mid-answer, mail folders, two lines in a row, a backchannel, an unknown and a misspelled section. Each checks the outcome and that no `error` row appeared | ~3 min, ~$0.05 |
+| Dialogue | `bun run dialogue [--only name]` | fourteen conversations typed through the composer, lines sent while a turn runs: a mid-turn mind change, details added during a form, a cancelled draft, a save with no yes, question → act, search refined, section switched mid-answer, mail folders, two lines in a row, a backchannel, an unknown and a misspelled section, and two "show me" turns that must end on `highlight` and not on a click. Each checks the outcome, the tool it ended on, and that no `error` row appeared | ~3 min, ~$0.05 |
 | Sessions | `bun run chaos` | its own supervisor with short pool timers: a tab closed mid-turn, an inherited engine's defaults, a dropped socket, five parked cards with a sixth visitor, five live demos and a sixth that waits for a freed slot and starts by itself, a tab duplicated with the same storage, two reloads in a row, three Start→End visits in one tab | ~5 min, one model turn, ~$0.01 |
 
 The page closure check is a source read, not a browser: `readScreen`'s closure is
@@ -60,8 +60,9 @@ DOM truth: field values, list rows, record URL.
   (first option, first existing record) and saves nothing; when a picker has no
   records at all it reports `skipped Flowchart: no records` instead of failing.
 - **The pointer layer.** The arrow, the click wave, the hover frame and the
-  `highlight` ring are on only in the demo engine (`CRM_POINTER=1`), so no gate
-  sees them by design. Checked by eye on a live turn and by frames taken from the
+  `highlight` ring are on only in the demo engine (`CRM_POINTER=1`), so only the
+  dialogue gate sees them (it turns them on: `highlight` is part of what it
+  tests). The rest is still checked by eye. Checked by eye on a live turn and by frames taken from the
   canvas, plus the timing stated in ARCHITECTURE §9b; a regression shows up as a
   missing arrow in the picture, not as a failed assertion.
 - **Bulk actions.** Forbidden by product invariant, so no gate triggers them.
