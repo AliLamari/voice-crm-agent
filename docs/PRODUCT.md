@@ -254,11 +254,14 @@ is our own.
   repeat the instruction.
 - "Wait", "stop", "cancel" aborts at the next checkpoint. A save already in
   flight is allowed to finish, then reported truthfully.
-- While a spoken line is being transcribed, the visitor's side of the chat shows
-  the same three dots the assistant uses: the state line alone was too quiet to
-  notice. They appear after ~200 ms (a fast transcript does not flash a bubble)
-  and go as soon as the line itself lands; nothing is said there — the words are
-  the bubble's content.
+- While the visitor speaks, their side of the chat shows the same three dots the
+  assistant uses: the state line alone was too quiet to notice, and the dots
+  start when the speech detector confirms a voice — a knock or a cough never
+  gets them — so they are up while the sentence is still being said. They stay
+  through transcription and go as soon as the line itself lands; nothing is said
+  there, the words are the bubble's content. If the window is dropped before it
+  is sent (noise, a pause mid-sentence, a line queued behind a running turn) the
+  dots go silently: nothing was sent, so there is nothing to show.
 - The mic listens continuously once enabled. It ignores knocks and clicks: a
   recording uploads only after 200 ms of sustained voice, and the agent answers
   only real speech. The recording runs ahead of the detector by about a second,

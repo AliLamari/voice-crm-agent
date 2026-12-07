@@ -1535,6 +1535,7 @@
         analyser = null;
         // A line spoken before the pause but not yet sent is forgotten too.
         pendingUtterance = null;
+        hideHeard();
         vadSpeech = false;
         if (vadSession) void vadSession.pause();
         micLabel("micPaused", false);
@@ -1608,6 +1609,10 @@
               vadSpeech = true;
               if (speaking) stopSpeech();
               applyHearing();
+              // The model has confirmed a voice, so this window will be sent: the
+              // dots say "I am taking this down" while the visitor is still
+              // talking, not after they stop. A knock never gets here.
+              showHeard();
             },
             onSpeechEnd: () => {
               vadSpeech = false;
@@ -1762,6 +1767,7 @@
         }
         // Paused mid-sentence: the tail is dropped, not sent.
         if (!micStream) {
+          hideHeard();
           voiceTicks = 0;
           return;
         }
@@ -1777,6 +1783,7 @@
             console.warn("vad: nothing detected in four windows — captures are sent again");
           }
           console.log(`vad: dropped ${blob.size}B of noise`);
+          hideHeard();
           micLabel("micListening", true);
         } else if ((vadReady ? hadSpeech : voiceTicks >= 4) && blob.size >= VAD.minBytes) {
           // With the model on, its own minSpeechFrames already proved this is
@@ -1789,7 +1796,12 @@
             vadTrusted = true;
           }
           void sendUtterance(blob, saidMs);
-        } else micLabel("micListening", true);
+        } else {
+          // Heard nothing usable and sent nothing: the dots go, and no line
+          // replaces them — there is nothing to show.
+          hideHeard();
+          micLabel("micListening", true);
+        }
         voiceTicks = 0;
       }
 
@@ -1797,6 +1809,8 @@
         // One turn at a time: a line spoken during a turn waits for it to end.
         if (turnBusy) {
           pendingUtterance = { blob, ms: saidMs };
+          // Queued, not transcribed yet: the dots would sit for the whole turn.
+          hideHeard();
           micLabel("micQueued", true);
           return;
         }
