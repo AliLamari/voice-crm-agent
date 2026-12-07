@@ -395,7 +395,11 @@ carries the WebM header, which is put back in front of every blob — a stream c
 after the header is one no decoder opens. Measured on a fake microphone: a
 sentence with 1.5 s of silence before it arrives as 23 kB, 3.3 s, ~1 s of it from
 before the detector fired, and transcribes complete. It drives the `hearing you…` line, the barge-in
-that cuts the agent off, and one decision energy cannot make — the capture window
+that cuts the agent off — with a higher bar than the capture: 300 ms above
+`max(0.03, 4 × the noise floor)`, because at the capture floor (0.008) the
+agent's own speaker leak cut it off mid-sentence after 150 ms (measured as a
+complaint, fixed by the bar; the event is logged with both numbers) — and one
+decision energy cannot make — the capture window
 is dropped instead of transcribed when the model heard no speech in it. An energy
 threshold stays underneath for the first second, for barge-in, and forever if the
 model cannot load; a capture is capped at 15 s so a loud room cannot hold the

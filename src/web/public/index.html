@@ -1008,6 +1008,9 @@
       // arrived as "флорник"). Chunks are cut every 250 ms and the ones older
       // than the pre-roll are dropped.
       const ROLL = { chunkMs: 250, preMs: 800, idleKeepMs: 2_000 };
+      // Cutting the agent off over its own loudspeaker leak is worse than
+      // answering a noisy visitor: 300 ms above a bar well clear of the noise.
+      const BARGE = { floor: 0.03, factor: 4, ticks: 6 };
       let microphone = null;
       let micChunks = [];
       let micHeader = null;
@@ -1614,9 +1617,14 @@
         if (speaking) {
           // Barge-in stays on energy as well: the model covers the indicator and
           // the transcription gate, but a visitor has to be able to cut the
-          // agent off even when the model is quiet or still loading.
-          loudTicks = rms > VAD.threshold ? loudTicks + 1 : 0;
-          if (loudTicks < 3) return;
+          // agent off even when the model is quiet or still loading. The bar is
+          // deliberately higher than the capture threshold: a laptop speaker
+          // leaks the agent's own voice into the microphone, and at the capture
+          // floor (0.008) that leak cut the agent off mid-sentence after 150 ms.
+          const bar = Math.max(BARGE.floor, VAD.threshold * BARGE.factor);
+          loudTicks = rms > bar ? loudTicks + 1 : 0;
+          if (loudTicks < BARGE.ticks) return;
+          console.log(`barge-in: rms ${rms.toFixed(3)} over ${bar.toFixed(3)} for ${BARGE.ticks * 50}ms`);
           loudTicks = 0;
           stopSpeech();
         } else {
