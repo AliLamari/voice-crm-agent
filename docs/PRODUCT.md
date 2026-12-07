@@ -254,6 +254,9 @@ is our own.
   repeat the instruction.
 - "Wait", "stop", "cancel" aborts at the next checkpoint. A save already in
   flight is allowed to finish, then reported truthfully.
+- Two lines in a row are both transcribed, even when the second arrives while
+  the first is still being recognised: nothing is refused with "repeat it in a
+  moment".
 - A line said while the agent is working is not lost and not merged: it appears
   in the chat at once and is acted on either inside the running turn (between two
   steps, when that is how the demo is configured) or as the next turn. The

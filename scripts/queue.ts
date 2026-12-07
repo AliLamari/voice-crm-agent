@@ -35,6 +35,17 @@ const SCENARIOS: Record<string, { typed: string; voice: Line[]; want: RegExp }> 
     voice: [{ at: 400, text: "нет, лучше контакты" }],
     want: /contacts|контакт/i,
   },
+  rapid: {
+    // The second clip lands while the first is still being transcribed: this is
+    // the case that used to be answered with "still transcribing the previous
+    // line", losing the words.
+    typed: "Открой Contacts",
+    voice: [
+      { at: 300, text: "и открой первую запись" },
+      { at: 900, text: "и покажи задачи" },
+    ],
+    want: /opened Tasks|Задачи/i,
+  },
   two: {
     typed: "Открой контакты",
     voice: [

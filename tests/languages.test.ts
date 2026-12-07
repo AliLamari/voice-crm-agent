@@ -18,7 +18,6 @@ const KEYS: Notice[] = [
   "speechFailed",
   "sttOff",
   "sttBudget",
-  "sttBusy",
   "recordingTooLong",
   "heardNothing",
   "sttFailed",

@@ -89,7 +89,6 @@ export type Notice =
   | "speechFailed"
   | "sttOff"
   | "sttBudget"
-  | "sttBusy"
   | "recordingTooLong"
   | "heardNothing"
   | "sttFailed"
@@ -131,7 +130,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'the answer could not be spoken; it is in the chat',
       sttOff: 'speech input is off right now — type the line instead',
       sttBudget: 'speech input for this demo is used up — type the line instead',
-      sttBusy: 'still transcribing the previous line; say it again in a moment',
       recordingTooLong: 'that recording is too long; keep it under a minute',
       heardNothing: 'nothing was heard in that line — try again',
       sttFailed: 'that line could not be transcribed — try again',
@@ -206,7 +204,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'die Antwort konnte nicht gesprochen werden; sie steht im Chat',
       sttOff: 'die Spracherkennung ist gerade aus — schreiben Sie die Zeile',
       sttBudget: 'die Spracherkennung dieser Demo ist aufgebraucht — schreiben Sie die Zeile',
-      sttBusy: 'die letzte Zeile wird noch transkribiert; sagen Sie sie gleich noch einmal',
       recordingTooLong: 'die Aufnahme ist zu lang; halten Sie sie unter einer Minute',
       heardNothing: 'in dieser Zeile war nichts zu hören — versuchen Sie es noch einmal',
       sttFailed: 'diese Zeile konnte nicht transkribiert werden — versuchen Sie es noch einmal',
@@ -281,7 +278,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: "la réponse n'a pas pu être dite ; elle est dans le chat",
       sttOff: 'la reconnaissance vocale est coupée — écrivez la ligne',
       sttBudget: 'la reconnaissance vocale de cette démo est épuisée — écrivez la ligne',
-      sttBusy: 'je transcris encore la ligne précédente ; répétez dans un instant',
       recordingTooLong: "l'enregistrement est trop long ; restez sous une minute",
       heardNothing: "je n'ai rien entendu dans cette ligne — réessayez",
       sttFailed: "cette ligne n'a pas pu être transcrite — réessayez",
@@ -356,7 +352,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'no se pudo decir la respuesta; está en el chat',
       sttOff: 'el reconocimiento de voz está apagado — escribe la línea',
       sttBudget: 'el reconocimiento de voz de esta demo se ha agotado — escribe la línea',
-      sttBusy: 'aún estoy transcribiendo la línea anterior; repítela en un momento',
       recordingTooLong: 'la grabación es demasiado larga; que dure menos de un minuto',
       heardNothing: 'no he oído nada en esa línea — inténtalo otra vez',
       sttFailed: 'no se pudo transcribir esa línea — inténtalo otra vez',
@@ -431,7 +426,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'non è stato possibile dire la risposta; è in chat',
       sttOff: 'il riconoscimento vocale è spento — scrivi la riga',
       sttBudget: 'il riconoscimento vocale di questa demo è esaurito — scrivi la riga',
-      sttBusy: 'sto ancora trascrivendo la riga precedente; ripetila tra un attimo',
       recordingTooLong: 'la registrazione è troppo lunga; resta sotto il minuto',
       heardNothing: 'non ho sentito nulla in quella riga — riprova',
       sttFailed: 'non è stato possibile trascrivere quella riga — riprova',
@@ -506,7 +500,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'het antwoord kon niet worden uitgesproken; het staat in de chat',
       sttOff: 'spraakherkenning staat uit — typ de regel',
       sttBudget: 'de spraakherkenning van deze demo is op — typ de regel',
-      sttBusy: 'ik ben de vorige regel nog aan het transcriberen; zeg het zo nog eens',
       recordingTooLong: 'de opname is te lang; houd het onder een minuut',
       heardNothing: 'ik hoorde niets in die regel — probeer het nog eens',
       sttFailed: 'die regel kon niet worden getranscribeerd — probeer het nog eens',
@@ -581,7 +574,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'nie udało się wypowiedzieć odpowiedzi; jest w czacie',
       sttOff: 'rozpoznawanie mowy jest wyłączone — wpisz zdanie',
       sttBudget: 'limit rozpoznawania mowy w tym demo się skończył — wpisz zdanie',
-      sttBusy: 'wciąż przepisuję poprzednie zdanie — powtórz za chwilę',
       recordingTooLong: 'nagranie jest za długie; zmieść się w minucie',
       heardNothing: 'nic nie usłyszałem w tym zdaniu — spróbuj jeszcze raz',
       sttFailed: 'nie udało się przepisać tego zdania — spróbuj jeszcze raz',
@@ -656,7 +648,6 @@ export const LANGUAGES: Language[] = [
       speechFailed: 'не удалось озвучить ответ; он есть в чате',
       sttOff: 'распознавание речи сейчас выключено — напишите фразу в чат',
       sttBudget: 'лимит распознавания в этой демонстрации исчерпан — напишите фразу в чат',
-      sttBusy: 'ещё расшифровываю прошлую фразу — повторите через мгновение',
       recordingTooLong: 'запись слишком длинная; уложитесь в минуту',
       heardNothing: 'в этой фразе ничего не расслышал — попробуйте ещё раз',
       sttFailed: 'не удалось расшифровать фразу — попробуйте ещё раз',

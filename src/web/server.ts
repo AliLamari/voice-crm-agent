@@ -321,7 +321,7 @@ async function speak(text: string): Promise<void> {
 
 // Speech in. One utterance at a time, a hard cap on how many are transcribed,
 // and the transcript goes into the same chat the typed line writes to.
-const stt = { turns: config.voice.sttTurns, warned: false, busy: false };
+const stt = { turns: config.voice.sttTurns, warned: false };
 /** Below this a rejected line is a knock or a stray syllable: dropped in silence. */
 const UNHEARD_MS = 700;
 
@@ -335,25 +335,54 @@ async function noteInput(ws: Bun.ServerWebSocket<unknown>, key: Notice, detail: 
   await emit("error", notice(key));
 }
 
+/**
+ * Audio waiting for the recognizer. It used to be refused when the previous clip
+ * was still being transcribed ("say it again in a moment"), so a viewer who
+ * carried on talking lost the line — and it never reached the turn queue at all.
+ * Now the clips wait in order and are transcribed one after another.
+ */
+const audioQueue: { ws: Bun.ServerWebSocket<unknown>; message: UtteranceMessage }[] = [];
+let audioBusy = false;
+
 async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
-  const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
+  const { apiKey } = config.voice;
   if (!config.voice.stt) return noteInput(ws, "sttOff", "speech recognition is off: VOICE_STT=off");
   if (!apiKey) return noteInput(ws, "agentOff", "agent off: OPENROUTER_API_KEY is not set");
   if (stt.turns <= 0) return noteInput(ws, "sttBudget", "speech input budget for this process is used up");
   // The day's wallet covers transcription too: a fresh process used to hand out
   // 300 more requests no matter what the day had already spent.
   if (!daily.allow(dayKey())) return noteInput(ws, "sttBudget", "the day's wallet is spent: no speech input");
-  // Every early return has to answer: the page shows "transcribing…" until a
-  // turn, a transcript or an error arrives, and a silent drop would leave it
-  // there forever.
-  if (stt.busy) return tell(ws, notice("sttBusy"));
   if (typeof message.mime !== "string" || typeof message.data !== "string") return;
   if (message.data.length > 4_000_000) return tell(ws, notice("recordingTooLong"));
 
+  audioQueue.push({ ws, message });
+  if (audioBusy) {
+    console.log(`stt queue: ${audioQueue.length} clip(s) waiting for the recognizer`);
+    return;
+  }
+  await drainTranscriptions();
+}
+
+/** One clip at a time, in the order they were spoken. */
+async function drainTranscriptions(): Promise<void> {
+  if (audioBusy) return;
+  audioBusy = true;
+  try {
+    while (audioQueue.length) {
+      const next = audioQueue.shift()!;
+      await transcribeUtterance(next.ws, next.message);
+    }
+  } finally {
+    audioBusy = false;
+  }
+}
+
+async function transcribeUtterance(ws: Bun.ServerWebSocket<unknown>, message: UtteranceMessage): Promise<void> {
+  const { apiKey, baseUrl, sttModel, sttPrompt } = config.voice;
+  if (typeof message.mime !== "string" || typeof message.data !== "string") return;
   const audio = Buffer.from(message.data, "base64");
   if (audio.byteLength < 1_500) return; // a click, not speech
 
-  stt.busy = true;
   try {
     const ask = (language?: string) =>
       transcribe(audio, message.mime, { apiKey, baseUrl, model: sttModel, language, prompt: sttPrompt });
@@ -400,23 +429,21 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     // under systemd the console is a file. A length still tells an empty
     // transcript from a wrong one.
     console.log(`stt ${ms}ms ${languageCode}${rescued ? " retry" : ""} ${audio.byteLength}B ${text.length}c`);
-    if (turnBusy) {
-      // The visitor's line goes into the chat at the moment it was said, even
-      // though the agent may use it a few seconds later: the row is a record of
-      // the conversation, not of the turn's internal order.
-      await emit("user", text);
-      pendingLines.push({ text, ws });
-      console.log(`stt ${ms}ms ${languageCode} queued ${text.length}c`);
-      ws.send(JSON.stringify({ type: "queued" }));
-      return;
-    }
-    await handleUserTurn(ws, text);
+    // The visitor's line goes into the chat at the moment it was said, even
+    // though the agent may use it a few seconds later: the row is a record of
+    // the conversation, not of the turn's internal order.
+    await emit("user", text);
+    pendingLines.push({ text, ws });
+    console.log(`stt ${ms}ms ${languageCode} queued ${text.length}c${turnBusy ? " behind a turn" : ""}`);
+    if (turnBusy) ws.send(JSON.stringify({ type: "queued" }));
+    // A turn already running folds the line in at its next step; otherwise this
+    // starts one. Transcription never waits for a turn, only for the previous
+    // clip.
+    void drainQueue(generation);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(`stt failed: ${reason}`);
     await emit("error", notice("sttFailed"));
-  } finally {
-    stt.busy = false;
   }
 }
 
@@ -459,6 +486,8 @@ function applyLanguage(code: unknown): void {
   broadcast(JSON.stringify({ type: "language", code: languageCode, openers: currentLanguage().openers }));
 }
 let turnBusy = false;
+/** A turn is being started by `drainQueue` but has not set `turnBusy` yet. */
+let turnClaim = false;
 /**
  * Lines the visitor said while a turn was running, in the order they were said.
  * A turn folds them in at its next step boundary; anything it could not reach
@@ -1219,7 +1248,10 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, sh
  * they were said; a socket that has gone is skipped rather than swallowed.
  */
 async function drainQueue(gen: number): Promise<void> {
-  if (turnBusy || gen !== generation) return;
+  // `turnClaim` closes the window between this function starting a turn and
+  // `turnBusy` being set inside it: two transcriptions landing together must not
+  // start two turns.
+  if (turnBusy || turnClaim || gen !== generation) return;
   const next = pendingLines.shift();
   if (!next) return;
   // The line runs on the socket that owns the browser, which is the one that
@@ -1229,7 +1261,12 @@ async function drainQueue(gen: number): Promise<void> {
   const owner = holder === null ? undefined : [...clients].find((socket) => connectionIds.get(socket) === holder);
   const ws = owner ?? next.ws;
   if (ws.readyState !== 1) return drainQueue(gen);
-  await handleUserTurn(ws, next.text, true);
+  turnClaim = true;
+  try {
+    await handleUserTurn(ws, next.text, true);
+  } finally {
+    turnClaim = false;
+  }
 }
 
 let server: { stop: () => void };

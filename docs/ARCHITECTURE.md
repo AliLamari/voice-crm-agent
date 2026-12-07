@@ -848,6 +848,18 @@ length rule — under 700 ms of voiced sound it is dropped in silence with a
 `{type:"unheard"}` that only closes the "transcribing…" state, longer gets the
 localized "did not catch that".
 
+**Two clips, one recognizer.** A line spoken while the previous clip was still
+being transcribed used to be refused — "say it again in a moment" — so a viewer
+who carried on talking lost the words, and the line never reached the turn queue
+at all. Clips now wait in `audioQueue`, in the order they were spoken, and are
+transcribed one after another; transcription never waits for a turn, only for the
+previous clip. A transcribed line always goes to `pendingLines` and then to
+`drainQueue`, which either folds it into the running turn or starts the next one
+(a `turnClaim` flag closes the gap between starting a turn and `turnBusy` being
+set, so two clips landing together cannot start two turns). Measured with two
+clips 600 ms apart: all three lines reached the chat, no refusal, the last request
+was carried out inside one turn in 2.5 s.
+
 **A session that expires mid-visit.** The shared demo instance drops its login
 now and then, and the streamed page then sits on the login form: the visitor
 cannot press anything (the picture is one-way) and every navigation waits out its
