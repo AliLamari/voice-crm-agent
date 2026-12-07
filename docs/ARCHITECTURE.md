@@ -434,6 +434,14 @@ a field that holds the value keeps the fast `fill`. Measured after the fix:
 `typeInto("f13", "23.03.1985")` → `value: "23.03.1985"`, and `readPage` reads it
 back.
 
+**A line that is not words.** A recognizer handed noise invents a sentence, and
+there is no deterministic test for it: the judgment is the model's. When a
+*spoken* line does not read as an instruction, the model calls `inaudible`, the
+log says "heard nothing intelligible", and the answer asks for the line again
+without repeating it. A line the visitor *typed* can never be inaudible — the
+turn remembers how it arrived (`currentLineVia`) and the tool refuses, telling the
+model to answer what was written.
+
 **Two clips, one recognizer.** A line spoken while the previous clip was still
 being transcribed used to be refused — "say it again in a moment" — so a viewer
 who carried on talking lost the words, and the line never reached the turn queue
