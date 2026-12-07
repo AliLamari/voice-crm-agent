@@ -41,6 +41,12 @@ DOM truth: field values, list rows, record URL.
   speak over the agent, confirm it stops and listens.
 - **Accents, noise and far-field speech.** The gate speaks through a synthetic
   voice; STT robustness is a real-audio question.
+- **A script nobody speaks** is checked by hand, with a fake microphone: our own
+  TTS reads a Chinese line and the browser plays the wav as its input
+  (`--use-file-for-fake-audio-capture`). Expected: no turn, no CRM change, and —
+  since the clip is longer than a second — the localized "did not catch that" in
+  the chat; a clip trimmed under a second leaves no line at all. A Russian line
+  through the same path still makes an ordinary turn.
 - **Lookups with nothing to pick.** `tour` fills required enums and lookups
   (first option, first existing record) and saves nothing; when a picker has no
   records at all it reports `skipped Flowchart: no records` instead of failing.

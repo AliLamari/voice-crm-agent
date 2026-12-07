@@ -3,7 +3,7 @@ import { config } from "./config";
 import { ensureLoggedIn, openSession, VIEWPORT } from "./crm/browser";
 import { installHover } from "./crm/pointer";
 import { synthesize } from "../voice/tts";
-import { looksLikeSpeech, transcribe } from "../voice/stt";
+import { foreignScript, looksLikeSpeech, transcribe } from "../voice/stt";
 import { newConversation, runTurn, type Toolbox, type ToolOutcome } from "../core/agent";
 import { DraftGate, isNo, isYes } from "../core/gate";
 import { DriverLease } from "../core/lease";
@@ -322,6 +322,8 @@ async function speak(text: string): Promise<void> {
 // Speech in. One utterance at a time, a hard cap on how many are transcribed,
 // and the transcript goes into the same chat the typed line writes to.
 const stt = { turns: config.voice.sttTurns, warned: false, busy: false };
+/** Below this a rejected line is a knock or a stray syllable: dropped in silence. */
+const UNHEARD_MS = 700;
 
 async function noteInput(ws: Bun.ServerWebSocket<unknown>, key: Notice, detail: string): Promise<void> {
   // The viewer who just spoke gets an answer every time; the banner in the
@@ -356,25 +358,42 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     let text = first.text;
     let ms = first.ms;
     let rescued = false;
-    if (!looksLikeSpeech(text, sttPrompt)) {
+    // Echoes and invented scripts are both "nothing usable here": the chosen
+    // language may be the wrong hint, so one retry without it is allowed.
+    const unusable = (value: string) => !looksLikeSpeech(value, sttPrompt) || Boolean(foreignScript(value));
+    if (unusable(text)) {
       // The chosen language may simply be the wrong one for this voice, and a
       // forced hint then yields nothing at all. Without a hint the model
       // guesses well enough to rescue the turn.
       const retry = await ask(undefined);
-      if (looksLikeSpeech(retry.text, sttPrompt)) {
+      if (!unusable(retry.text)) {
         text = retry.text;
         ms += retry.ms;
         rescued = true;
       }
     }
     stt.turns -= 1;
-    if (!looksLikeSpeech(text, sttPrompt)) {
-      // Silence, a click, or the model echoing its own prompt: no turn, and
-      // nothing spoken back — that loop is how a quiet room spends money.
-      console.log(`stt ${ms}ms ${languageCode} ignored ${audio.byteLength}B ${first.text.length}c`);
-      return tell(ws, notice("heardNothing"));
 
-    }
+    // How long the visitor held the floor, measured by the page.
+    const saidMs = typeof message.ms === "number" ? message.ms : 0;
+    /**
+     * Nothing usable was heard. A knock or a stray syllable is dropped in
+     * silence — no line, no cost, no chat noise — while a sentence gets an honest
+     * question back. Either way the page is waiting on "transcribing…", so it is
+     * told the window closed.
+     */
+    const unheard = async (reason: string): Promise<void> => {
+      console.log(
+        `stt ${ms}ms ${languageCode} ignored ${saidMs}ms ${audio.byteLength}B ${first.text.length}c ${reason}`,
+      );
+      if (saidMs >= UNHEARD_MS) return tell(ws, notice("heardNothing"));
+      ws.send(JSON.stringify({ type: "unheard" }));
+    };
+
+    if (!looksLikeSpeech(text, sttPrompt)) return await unheard("echo");
+    const script = foreignScript(text);
+    // A recognizer that hears a door answers in Chinese; no visitor speaks it.
+    if (script) return await unheard(`script=${script}`);
     // The words are not logged: the card promises nothing said is stored, and
     // under systemd the console is a file. A length still tells an empty
     // transcript from a wrong one.
@@ -1479,7 +1498,7 @@ type HighlightMessage = { type: "highlight"; name: string };
 type PingMessage = { type: "ping"; t: number };
 type KeyframeMessage = { type: "keyframe" };
 type SpokenMessage = { type: "spoken"; id: number };
-type UtteranceMessage = { type: "utterance"; mime: string; data: string };
+type UtteranceMessage = { type: "utterance"; mime: string; data: string; ms?: number };
 type TextMessage = { type: "text"; text: string };
 type StartMessage = { type: "start" };
 type EndMessage = { type: "end" };

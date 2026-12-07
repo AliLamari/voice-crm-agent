@@ -996,7 +996,7 @@
       // uploads one webm blob; recording is paused while the agent speaks, or the
       // mic would transcribe its own voice. Threshold is calibrated to the room:
       // a fixed one either fires on noise or misses a soft voice.
-      const VAD = { threshold: 0.015, silenceMs: 700, maxMs: 15_000, minBytes: 1_500 };
+      const VAD = { threshold: 0.015, silenceMs: 700, maxMs: 15_000, minBytes: 1_500, tickMs: 50 };
       let micStream = null;
       let micCtx = null;
       let analyser = null;
@@ -1467,7 +1467,7 @@
         micCtx.createMediaStreamSource(micStream).connect(analyser);
         calibratingUntil = performance.now() + 800;
         lastVoice = calibratingUntil;
-        vadTimer = setInterval(tickVad, 50);
+        vadTimer = setInterval(tickVad, VAD.tickMs);
         openMicrophone();
         micLabel("micListening", true);
         void startVad();
@@ -1631,6 +1631,13 @@
           loudTicks = 0;
         }
 
+        // One count of "there was a voice in this tick", by the room's own floor.
+        // The model's flag was tried as well and it lags: it stays up through
+        // the tail, so a half-second word measured as two seconds. Energy
+        // undercounts a soft onset, which is the safer direction — the line is
+        // then dropped rather than answered with a question it did not ask.
+        if (capturing && rms > VAD.threshold) voiceTicks += 1;
+
         // The cap comes first: a loud room (or a looped track) never gives the
         // silence the other branch waits for, and a capture that never ends
         // never sends.
@@ -1640,14 +1647,11 @@
           if (rms > VAD.threshold) {
             lastVoice = now;
             if (!capturing) beginCapture();
-            voiceTicks += 1;
           } else if (capturing && now - lastVoice > VAD.silenceMs) {
             endCapture();
           }
         } else if (rms > VAD.threshold) {
-          // Still worth counting: the length guard uses it.
           lastVoice = now;
-          voiceTicks += 1;
         }
       }
 
@@ -1702,11 +1706,17 @@
         // flag belongs to the window that just closed, not to its start.
         const hadSpeech = heardSpeech;
         heardSpeech = false;
+        // How long the visitor actually voiced words decides what an
+        // unintelligible line gets: silence for a knock, a question back for a
+        // sentence. Counted in VAD ticks — one per 50 ms of sound above the
+        // room's floor — because the pre-roll, the detector's tail and the
+        // recorder's chunk size all add time the visitor never spent talking.
+        const firstAt = parts.length ? parts[0].at - ROLL.chunkMs : performance.now();
+        const saidMs = voiceTicks * VAD.tickMs;
         if (parts.length) {
-          const firstAt = parts[0].at - ROLL.chunkMs;
           console.log(
-            `utterance ${Math.round(blob.size / 1024)}kB, ${Math.round(performance.now() - firstAt)}ms long, ` +
-              `${Math.max(0, Math.round(captureStart - firstAt))}ms before the detector fired`,
+            `utterance ${Math.round(blob.size / 1024)}kB, ${Math.round(performance.now() - firstAt)}ms clip, ` +
+              `${saidMs}ms voiced, ${Math.max(0, Math.round(captureStart - firstAt))}ms before the detector fired`,
           );
         }
         // Paused mid-sentence: the tail is dropped, not sent.
@@ -1737,15 +1747,15 @@
             vadMisses = 0;
             vadTrusted = true;
           }
-          void sendUtterance(blob);
+          void sendUtterance(blob, saidMs);
         } else micLabel("micListening", true);
         voiceTicks = 0;
       }
 
-      async function sendUtterance(blob) {
+      async function sendUtterance(blob, saidMs) {
         // One turn at a time: a line spoken during a turn waits for it to end.
         if (turnBusy) {
-          pendingUtterance = blob;
+          pendingUtterance = { blob, ms: saidMs };
           micLabel("micQueued", true);
           return;
         }
@@ -1755,7 +1765,7 @@
           binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         }
         setTranscribing(true);
-        send({ type: "utterance", mime: "audio/webm", data: btoa(binary) });
+        send({ type: "utterance", mime: "audio/webm", data: btoa(binary), ms: saidMs });
         micLabel("micSent", true);
         setTimeout(() => micKey === "micSent" && micLabel("micListening", true), 1500);
       }
@@ -2199,8 +2209,13 @@
             if (!turnBusy && pendingUtterance) {
               const queued = pendingUtterance;
               pendingUtterance = null;
-              void sendUtterance(queued);
+              void sendUtterance(queued.blob, queued.ms);
             }
+          } else if (message.type === "unheard") {
+            // A line was heard and dropped: nothing to show, and the window is
+            // over, so the page can stop saying "transcribing…".
+            setTranscribing(false);
+            micLabel("micListening", true);
           } else if (message.type === "speech") {
             queueSpeech(message);
           } else if (message.type === "event") {

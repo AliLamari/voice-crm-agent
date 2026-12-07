@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { audioFormat, looksLikeSpeech } from "../src/voice/stt";
+import { audioFormat, foreignScript, looksLikeSpeech, scriptOf } from "../src/voice/stt";
 import { synthesize } from "../src/voice/tts";
 
 // The real prompt from src/web/config.ts, which is what the model echoed.
@@ -115,5 +115,44 @@ describe("synthesize cache", () => {
       new Response(new Uint8Array([9]), { headers: { "content-type": "audio/mpeg" } })) as unknown as typeof fetch;
     const retried = await synthesize("cache me never", options);
     expect(retried.cached).toBe(false);
+  });
+});
+
+/**
+ * A recognizer that hears a door answers with a sentence of its own, in a script
+ * nobody here speaks. Acting on it would click through the CRM on a
+ * hallucination, so the script — not the words — is the gate.
+ */
+describe("foreignScript", () => {
+  test.each([
+    ["Открой контакты и найди AFP Supply", ""],
+    ["open the AFP Supply account", ""],
+    ["оплата в AFP Supply прошла", ""],
+    ["Джон Миллер", ""],
+    ["打开联系人", "han"],
+    ["連絡先を開いて", "han"],
+    ["연락처를 열어", "hangul"],
+    ["お問い合わせ", "kana"],
+    ["اتصل بي", "arabic"],
+    ["פתח אנשי קשר", "hebrew"],
+    ["Άνοιξε επαφές", "greek"],
+    ["เปิดรายชื่อ", "thai"],
+    ["संपर्क खोलें", "devanagari"],
+  ])("%s → %s", (text, script) => {
+    expect(foreignScript(text)).toBe(script as ReturnType<typeof foreignScript>);
+  });
+
+  test("no letters at all is not a foreign script", () => {
+    expect(scriptOf("")).toBe("");
+    expect(scriptOf("12 · 34 — ?")).toBe("");
+    expect(foreignScript("...")).toBe("");
+  });
+
+  test("a stray foreign word is still invented, however Latin the rest is", () => {
+    // No offered language writes Han: two letters inside an English line are
+    // enough, because a person would not have put them there.
+    expect(scriptOf("打开 the contacts list please and read it")).toBe("latin");
+    expect(foreignScript("打开 the contacts list please and read it")).toBe("han");
+    expect(foreignScript("打a")).toBe("");
   });
 });
