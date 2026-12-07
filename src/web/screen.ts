@@ -112,6 +112,15 @@ export async function readScreen(page: Page): Promise<Screen> {
     ({ maxRows, maxCells }) => {
       const text = (element: Element | null | undefined) => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
       const route = location.hash || "#";
+      // This closure is serialized into the page, so it cannot call anything
+      // from this module — a call to the exported `dialogRole` threw
+      // "dialogRole is not defined" here and made every read of a page with a
+      // dialog fail. The rule is three lines; tests/dialog.test.ts holds the
+      // exported copy to the same truth.
+      const answerRole = (element: Element) => {
+        const name = element.getAttribute("data-name") ?? "";
+        return name === "confirm" ? "confirm" : name === "cancel" ? "cancel" : "";
+      };
 
       // A handle belongs to one snapshot. Clearing first matters on a screen the
       // CRM reuses: the record's read-only Status cell kept its old marker when
@@ -479,7 +488,7 @@ export async function readScreen(page: Page): Promise<Screen> {
         // Dialog buttons carry no data-action; their label is the only signal,
         // and only "Create" and "Cancel" change what the agent may do. Espo's
         // own prompt marks its answers with data-name, which is language-free.
-        const marked = where === "dialog" ? dialogRole(element.getAttribute("data-name") ?? "") : "";
+        const marked = where === "dialog" ? answerRole(element) : "";
         const role =
           marked ||
           (where === "dialog" && byAttribute === "other"

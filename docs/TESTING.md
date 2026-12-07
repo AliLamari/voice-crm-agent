@@ -7,7 +7,7 @@ detected, not silently reused).
 
 | Gate | Command | What it proves | Cost |
 |---|---|---|---|
-| Synthetic | `bun test` | gate revisions, yes/no table, limits, prompt-echo filter, tool loop with a stubbed model, chip filtering — no network, no browser | free |
+| Synthetic | `bun test` | gate revisions, yes/no table, limits, prompt-echo filter, tool loop with a stubbed model, chip filtering, the page closure calling only what the browser can see — no network, no browser | free |
 | Engine | `bun run flow` | create → correct → save → reopen → compare; a Case with a picked Account; delete both and prove they left the list; validation refusal; cancel leaves no record | ~2 min |
 | Engine | `bun run snapshot` | the contact form's fields are present, unique and editable (EspoCRM adapter gate) | free |
 | Engine | `bun run tour` | every section in the map opens from a fresh page, reads, searches a token that cannot exist, clears, creates → fills required → cancels, then opens the first row and reads the record. `--only <section>` runs one of them; `FIELD_TRACE=1` prints where each field's handle sits | ~14 min |
@@ -16,6 +16,12 @@ detected, not silently reused).
 | Chips (live) | manual | after a turn the strip carries three lines about the current screen; on a create form they never invent names; a failed call clears the strip instead of showing the old screen's chips | ~1 min |
 | Voice | `bun run voice` | TTS → STT → agent turn → spoken reply, using real audio over the WebSocket the microphone uses | ~1 min, ~$0.03 |
 | Sessions | `bun run chaos` | its own supervisor with short pool timers: a tab closed mid-turn, an inherited engine's defaults, a dropped socket, five parked cards with a sixth visitor, five live demos and a sixth that waits for a freed slot and starts by itself, a tab duplicated with the same storage, two reloads in a row, three Start→End visits in one tab | ~5 min, one model turn, ~$0.01 |
+
+The page closure check is a source read, not a browser: `readScreen`'s closure is
+serialized into the page, so a call to a module-level helper compiles and then
+throws `ReferenceError` in the browser. That is how `dialogRole` broke every read
+of a page with a dialog open — two tour sections failed on it, and nothing that
+was not a browser could see it.
 
 ## What the invariants are
 
