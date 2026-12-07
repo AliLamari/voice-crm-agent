@@ -509,11 +509,23 @@ export async function readScreen(page: Page): Promise<Screen> {
       // buttons with data-tab. Without it the fields on other tabs are not just
       // invisible, they are unreachable, and a settings page looks poorer.
       for (const element of document.querySelectorAll(".middle-tabs button[data-tab]")) addAction(element, "page", "tab");
-      // An administration hub is a table of links, not buttons: Users, Settings,
-      // User Interface. They are real page actions and navigate like any other.
-      for (const element of document.querySelectorAll(
-        ".admin-content-section a[href^='#'], .table-admin-panel a[href^='#']",
-      )) {
+      // Anything in the page body that goes to another route is a control a
+      // person can press: a Knowledge Base category, a product category, a
+      // report tab, a Quotes link inside Documents, an administration hub's
+      // table of links. Without this the agent saw a screen with nothing on it
+      // and the visitor was pressing things it had no handle for.
+      const content = document.querySelector("#content") ?? document.querySelector(".content") ?? document.body;
+      // A hub of two hundred scope links is not something to read; eighty is
+      // already more than a visitor will press in one visit.
+      for (const element of content.querySelectorAll("a[href^='#'], [data-action]")) {
+        if (actions.length >= 80) break;
+        if (
+          element.closest(
+            ".record, .list-container, .page-header, .search-container, .middle-tabs, .modal, .folders-container, nav, footer, .nav-link",
+          )
+        ) {
+          continue;
+        }
         addAction(element, "page");
       }
       for (const element of document.querySelectorAll(".record .detail-button-container [data-action]")) addAction(element, "record");
