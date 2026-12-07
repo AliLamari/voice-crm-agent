@@ -2351,7 +2351,13 @@
       // Leaving the picture also has to reach the CRM: the coordinates we send
       // are clamped to the viewport, so the last move still lands on whatever
       // sits at the edge and its frame would hang there.
-      const pointerLeft = () => send({ type: "mouse", action: "leave" });
+      const pointerLeft = () => {
+        // A move already queued for the next frame would arrive after the leave
+        // and frame the element at the edge again: drop it.
+        if (moveFrame) { cancelAnimationFrame(moveFrame); moveFrame = 0; }
+        queuedMove = null;
+        send({ type: "mouse", action: "leave" });
+      };
       canvas.addEventListener("pointerleave", pointerLeft);
       canvas.addEventListener("pointerout", (event) => { if (!event.relatedTarget) pointerLeft(); });
       window.addEventListener("blur", pointerLeft);

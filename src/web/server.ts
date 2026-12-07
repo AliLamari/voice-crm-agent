@@ -1615,6 +1615,12 @@ try {
         }
 
         if (message.type === "mouse") {
+          // Leaving the picture is not a point on it: handled before the
+          // coordinate check, which used to drop it and keep the frame stuck.
+          if (message.action === "leave") {
+            enqueue({ coalesce: false, run: () => clearHover() });
+            return;
+          }
           // Everything here comes from a browser socket: coerce before use.
           const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
           const rawX = finite(message.x);
@@ -1673,6 +1679,7 @@ try {
 type MouseMessage = {
   type: "mouse";
   action: "move" | "down" | "up" | "wheel" | "leave";
+  /** Absent on `leave`: the pointer is not anywhere on the page any more. */
   x?: number;
   y?: number;
   dy?: number;
@@ -1819,16 +1826,19 @@ const requireCdp = (): CDPSession => {
 };
 
 /** Forwards one pointer event; motion precedes a press so the click lands where the user aimed. */
+/** The visitor's hand left the picture: the CRM's hover frame goes with it. */
+async function clearHover(): Promise<void> {
+  await requirePage()
+    .evaluate(() => (window as unknown as { __agentHoverClear?: () => void }).__agentHoverClear?.())
+    .catch(() => {});
+}
+
 async function applyMouse(message: MouseMessage): Promise<void> {
   const target = requirePage();
   pendingInputAt = Date.now();
-  if (message.action === "leave") {
-    // The visitor left the picture: the frame in the CRM must go with them.
-    await target.evaluate(() => (window as unknown as { __agentHoverClear?: () => void }).__agentHoverClear?.());
-    return;
-  }
-  const x = clamp(message.x ?? pointerAt.x, VIEWPORT.width);
-  const y = clamp(message.y ?? pointerAt.y, VIEWPORT.height);
+  // The socket layer refuses a motion without coordinates, so they are here.
+  const x = clamp(message.x as number, VIEWPORT.width);
+  const y = clamp(message.y as number, VIEWPORT.height);
 
   switch (message.action) {
     case "move":
