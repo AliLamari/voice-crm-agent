@@ -400,6 +400,16 @@ async function handleUtterance(ws: Bun.ServerWebSocket<unknown>, message: Uttera
     // under systemd the console is a file. A length still tells an empty
     // transcript from a wrong one.
     console.log(`stt ${ms}ms ${languageCode}${rescued ? " retry" : ""} ${audio.byteLength}B ${text.length}c`);
+    if (turnBusy) {
+      // The visitor's line goes into the chat at the moment it was said, even
+      // though the agent may use it a few seconds later: the row is a record of
+      // the conversation, not of the turn's internal order.
+      await emit("user", text);
+      pendingLines.push({ text, ws });
+      console.log(`stt ${ms}ms ${languageCode} queued ${text.length}c`);
+      ws.send(JSON.stringify({ type: "queued" }));
+      return;
+    }
     await handleUserTurn(ws, text);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -449,6 +459,15 @@ function applyLanguage(code: unknown): void {
   broadcast(JSON.stringify({ type: "language", code: languageCode, openers: currentLanguage().openers }));
 }
 let turnBusy = false;
+/**
+ * Lines the visitor said while a turn was running, in the order they were said.
+ * Nothing is dropped and nothing interrupts yet: where a line is inserted is
+ * `QUEUE_MODE`'s decision, not the page's.
+ */
+const pendingLines: { text: string; ws: Bun.ServerWebSocket<unknown> }[] = [];
+/** `end` — the line becomes the next turn (today's behavior); `step` — it is
+ *  put between the running turn's steps. */
+const QUEUE_MODE = process.env.QUEUE_MODE === "step" ? "step" : "end";
 const llm: Llm | null = config.voice.apiKey
   ? openRouterLlm({ apiKey: config.voice.apiKey, baseUrl: config.voice.baseUrl, model: config.voice.agentModel })
   : null;
@@ -1103,14 +1122,15 @@ async function publishSuggestions(): Promise<void> {
 }
 
 /** One spoken or typed user line: transcript, gate, then the model loop. */
-async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): Promise<void> {
+async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, shown = false): Promise<void> {
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   if (sessionState !== "live") return tell(ws, notice("notRunning"));
 
   // The line is shown even when the turn is refused: a chat that silently
-  // swallows what was said reads as broken.
-  await emit("user", clean);
+  // swallows what was said reads as broken. A line that arrived during a turn
+  // was already shown when it was heard.
+  if (!shown) await emit("user", clean);
 
   const id = connectionIds.get(ws);
   if (id === undefined) return;
@@ -1157,6 +1177,12 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
       // Lines from a turn whose page is gone are dropped instead of landing in
       // the new visit's chat.
       say: (kind, text) => (gen === generation ? emit(kind, text) : Promise.resolve()),
+      // Where the line said during a turn is inserted: between steps, or not at
+      // all (it becomes the next turn, see drainQueue).
+      pending:
+        QUEUE_MODE === "step"
+          ? () => pendingLines.splice(0).map((line) => line.text)
+          : undefined,
     });
     daily.take(dayKey());
     saveUsage();
@@ -1173,8 +1199,29 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string): P
       // A turn that ended without an answer line (a failure) still refreshed
       // the screen; one that spoke already asked while speaking.
       if (agentLines === agentLinesBefore) void publishSuggestions();
+      // Whatever the mode did not fold into the turn still runs: a line is never
+      // left in the queue because the turn answered before reaching a boundary.
+      void drainQueue(gen);
     }
   }
+}
+
+/**
+ * The next line said while the previous turn ran. One at a time, in the order
+ * they were said; a socket that has gone is skipped rather than swallowed.
+ */
+async function drainQueue(gen: number): Promise<void> {
+  if (turnBusy || gen !== generation) return;
+  const next = pendingLines.shift();
+  if (!next) return;
+  // The line runs on the socket that owns the browser, which is the one that
+  // can take a turn: a line heard on a replaced socket still belongs to the
+  // visitor who is driving.
+  const holder = lease.holder(Date.now());
+  const owner = holder === null ? undefined : [...clients].find((socket) => connectionIds.get(socket) === holder);
+  const ws = owner ?? next.ws;
+  if (ws.readyState !== 1) return drainQueue(gen);
+  await handleUserTurn(ws, next.text, true);
 }
 
 let server: { stop: () => void };

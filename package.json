@@ -18,7 +18,8 @@
     "voice": "bun run scripts/voice.ts",
     "crawl:nav": "bun run scripts/crawl-nav.ts",
     "server": "bun run src/web/server.ts",
-    "chaos": "bun run scripts/session-chaos.ts"
+    "chaos": "bun run scripts/session-chaos.ts",
+    "queue": "bun run scripts/queue.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

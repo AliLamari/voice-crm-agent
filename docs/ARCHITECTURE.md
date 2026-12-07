@@ -374,10 +374,38 @@ IDLE → LISTENING → THINKING → EXECUTING → AWAITING_CONFIRMATION → VERI
 
 **As built (stage C).** There is no table of states yet: one turn is
 `listen (client VAD) → think (model) → execute (tools) → await confirmation
-(gate) → verify`. The browser is owned by one turn at a time; the chat disables
-typing and the mic while a turn runs and merges a second line into an explicit
-"still working" answer instead of interleaving two drivers. The full table waits
-for an interrupt/pause UI that can act on it.
+(gate) → verify`. The browser is owned by one turn at a time. The full table
+waits for an interrupt/pause UI that can act on it.
+
+**A line said while a turn runs.** The page used to hold one pending utterance
+and send it after the turn; a second line overwrote the first, so everything said
+during a long turn was lost except the last. Now the page sends every utterance
+at once and the server keeps them: `pendingLines`, in the order heard, each
+already transcribed. The visitor's row appears in the chat the moment it is
+heard, not when it is finally used — the row is a record of the conversation, not
+of the turn's internal order.
+
+Where a queued line goes is `QUEUE_MODE`, so the two can be compared on the same
+scenario (`bun run queue`, TESTING):
+
+- `end` (default) — the line becomes the next turn, one after another; this is
+  the old behavior, now without losing lines.
+- `step` — `runTurn` drains the queue after each batch of tool calls and folds
+  it into the running turn: the model decides to adjust what is left, or to
+  finish the current step first. It is also checked before a final answer is
+  said, so a correction that arrives while the answer is being written supersedes
+  it instead of being answered over.
+
+The injected line is a `user` message that says who said it and when: "said while
+you were working… takes precedence… never redo a finished step". The prompt rule
+says the same thing, because a message is not a contract.
+
+Measured on the queue gate, one run each: a follow-up ("open its record") was
+acted on in **2.2 s inside the turn** with `step` against **9.8 s and an extra
+turn** with `end`. A correction ("no, contracts instead") still takes ~3.5–12.8 s
+with `step`: sometimes it folds at the next boundary, sometimes the model has
+already started answering and it becomes the next turn. The end state is right in
+every run; the variance is the model's, not the queue's.
 
 **Speech, not volume.** The browser runs Silero VAD v6 (`@ricky0123/vad-web` over
 `onnxruntime-web`, both served from `node_modules` at `/vendor/vad/`) inside an

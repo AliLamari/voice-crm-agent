@@ -1101,7 +1101,7 @@
       // accepting lines that are guaranteed to fail.
       let agentOff = false;
       let loudTicks = 0;
-      let pendingUtterance = null;
+
       let pendingText = null;
 
       /** A turn owns the browser: typing and the mic wait for it. */
@@ -1526,8 +1526,7 @@
         if (micCtx) void micCtx.close();
         micCtx = null;
         analyser = null;
-        // A line spoken before the pause but not yet sent is forgotten too.
-        pendingUtterance = null;
+
         hideHeard();
         vadSpeech = false;
         if (vadSession) void vadSession.pause();
@@ -1799,14 +1798,9 @@
       }
 
       async function sendUtterance(blob, saidMs) {
-        // One turn at a time: a line spoken during a turn waits for it to end.
-        if (turnBusy) {
-          pendingUtterance = { blob, ms: saidMs };
-          // Queued, not transcribed yet: the dots would sit for the whole turn.
-          hideHeard();
-          micLabel("micQueued", true);
-          return;
-        }
+        // Sent even while a turn runs: the server keeps the order and decides
+        // where the line goes, and holding audio on the page lost every line but
+        // the last one.
         const bytes = new Uint8Array(await blob.arrayBuffer());
         let binary = "";
         for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -2254,11 +2248,12 @@
               pendingText = null;
               send({ type: "text", text: queued });
             }
-            if (!turnBusy && pendingUtterance) {
-              const queued = pendingUtterance;
-              pendingUtterance = null;
-              void sendUtterance(queued.blob, queued.ms);
-            }
+
+          } else if (message.type === "queued") {
+            // Heard, transcribed, and waiting for the running turn: the visitor
+            // is told so instead of watching the line vanish.
+            setTranscribing(false);
+            micLabel("micQueued", true);
           } else if (message.type === "unheard") {
             // A line was heard and dropped: nothing to show, and the window is
             // over, so the page can stop saying "transcribing…".
