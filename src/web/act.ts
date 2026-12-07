@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { clickWithPointer, highlightTarget, pointAt } from "./crm/pointer";
 import { searchList } from "./crm/search";
@@ -138,6 +138,34 @@ async function closePickers(page: Page, cell: string): Promise<void> {
  * control (Espo recomputes the range), and a handle from before that swap waits
  * out the whole timeout. Two passes, the second only after a fresh read.
  */
+/**
+ * Espo's date and time controls are masked: a value set in one go is thrown
+ * away by the mask, and the field stays empty — measured on the contact's
+ * Birthday, where `fill("23.03.1985")` left "" and the agent told the visitor
+ * three times that the app would not take a date. Typing it key by key is what
+ * the mask accepts; a field that took the fill is left alone.
+ */
+async function typeThroughMask(page: Page, target: Locator, value: string): Promise<void> {
+  if (!value) return;
+  // Espo's own date/time controls (`autocomplete="espo-…"`) keep their state in
+  // the widget, not in the input: a value set by `fill` looks right until the
+  // field is left, and then the widget writes its own empty state back. Those
+  // fields are always typed; anything else keeps the fast path.
+  const masked = await target
+    .evaluate((element) => (element.getAttribute("autocomplete") ?? "").startsWith("espo-"))
+    .catch(() => false);
+  if (!masked) {
+    const held = await target.inputValue({ timeout: 2_000 }).catch(() => value);
+    if (held) return;
+  }
+  await target.click({ timeout: 5_000 }).catch(() => {});
+  await target.press("ControlOrMeta+a").catch(() => {});
+  await target.press("Backspace").catch(() => {});
+  await target.type(value, { delay: 25 });
+  await page.keyboard.press("Tab").catch(() => {});
+  await page.waitForTimeout(150);
+}
+
 async function fillControl(page: Page, name: string, value: string): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const screen = await readScreen(page);
@@ -148,6 +176,7 @@ async function fillControl(page: Page, name: string, value: string): Promise<boo
     try {
       await pointAt(page, target);
       await target.fill(value, { timeout: attempt === 0 ? 1_500 : 10_000 });
+      await typeThroughMask(page, target, value);
       await closePickers(page, field.cell);
       return true;
     } catch {
@@ -418,6 +447,7 @@ export async function typeInto(
     } else {
       await pointAt(page, target);
       await target.fill(value, { timeout: 10_000 });
+      await typeThroughMask(page, target, value);
       await closePickers(page, field.cell);
     }
 
