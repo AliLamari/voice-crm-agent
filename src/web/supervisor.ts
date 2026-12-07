@@ -5,7 +5,6 @@ import {
   pickEngine,
   recycle,
   refund,
-  splitBudget,
   type ChoiceLimits,
   type EngineFacts,
   type Health,
@@ -30,7 +29,7 @@ import { VAD_FILES } from "./vad";
  * nobody touches is stopped and pays for no browser at all.
  */
 
-const MAX_SESSIONS = Math.max(1, Number(process.env.MAX_SESSIONS ?? 5) || 5);
+const MAX_SESSIONS = Math.max(1, Number(process.env.MAX_SESSIONS ?? 10) || 10);
 const IDLE_MINUTES = Math.max(1, Number(process.env.IDLE_MINUTES ?? 10) || 10);
 /** A tab left open overnight must not hold a browser: no turn for 30 min. */
 const IDLE_ACTIVITY_MINUTES = 30;
@@ -116,8 +115,8 @@ function nextPort(): number {
   throw new Error("no free port for a demo");
 }
 
-/** The shared wallet, split fairly: no single visitor can spend the whole day. */
-const perDemoTurns = splitBudget(config.voice.dailyTurns, MAX_SESSIONS);
+/** One visit's allowance; the cap on simultaneous demos does not change it. */
+const perDemoTurns = config.voice.turnsPerVisit;
 
 /**
  * The day's wallet itself: the ceiling is per demo, but the ledger is the

@@ -574,6 +574,16 @@ let lastActiveAt = Date.now();
 /** Start or restart: a fresh conversation, and the agent speaks first. */
 async function startSession(): Promise<void> {
   if (sessionState === "live") return;
+  // The day is over. Say it once, here, instead of starting a demo that refuses
+  // every line as if it were broken.
+  if (!daily.allow(dayKey())) {
+    // The card goes back to its "start again" face first: the page clears the
+    // feed on every boundary, and the line must land after that, not before it.
+    sessionState = "ended";
+    broadcast(JSON.stringify({ type: "session", state: sessionState }));
+    await emit("error", notice("voiceBudget"));
+    return;
+  }
   // The waits below can outlive this visit: a reload or a recycled engine bumps
   // `generation` meanwhile, and a greeting meant for the old page must neither
   // start the new one nor speak into it.

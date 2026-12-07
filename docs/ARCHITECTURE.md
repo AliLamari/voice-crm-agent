@@ -569,9 +569,14 @@ is one process per visitor:
   are not counted separately — three wallets that each ended the demo in their
   own way is what the demo had before, and one of them (300 transcriptions per
   process) was inherited across visitors because the engine is recycled. Each
-  engine gets `max(1, floor(total / MAX_SESSIONS))` turns (`VOICE_DAILY_TURNS`
-  passed by the supervisor) and its own usage file, so five processes cannot
-  overwrite one ledger and one visitor cannot spend the day for everybody. The ceiling is per demo; the **ledger is
+  engine gets the visit allowance (`VOICE_TURNS_PER_VISIT`, 120) and its own
+  usage file, so ten processes cannot overwrite one ledger and one visitor
+  cannot spend the day for everybody. The allowance used to be `total / MAX_SESSIONS`;
+  raising the cap then halved every visit, and a zero grant was read as a full
+  one because the config floor was 1 — both fixed by making the allowance a
+  constant and accepting 0 as a real grant. With nothing left in the pool, Start
+  goes back to the card and says the day is over, once, instead of refusing every
+  line inside a demo that looks alive. The ceiling is per demo; the **ledger is
   the supervisor's**: `.data/voice-pool.json` holds what is left of the day, a
   spawn takes `min(share, left)` out of it, and stopping an engine returns
   `share − spent` (read from its own usage file), so a recycled slot is not dead
@@ -681,8 +686,9 @@ CRM, a local test — and nothing else in the code reads `process.env`.
 | `voice.sttModel` | `openai/gpt-4o-mini-transcribe` | one request per utterance, ~$0.003/min |
 | `voice.agentModel` | `anthropic/claude-haiku-5.5` | followed the flow at ~1 s per call; gpt-5-nano needed reasoning and misread names without it |
 | `voice.turnsPerMinute` | 40 | a minute window across all viewers; loose enough for two people talking at once, tight enough to bound a loop |
-| `voice.dailyTurns` | 600 | the day's only unit; persisted in `.data/voice-pool.json`, survives restarts (~$1.4/day worst case) |
-| `MAX_SESSIONS` | 5 | simultaneous demos; each is a process with a browser |
+| `voice.turnsPerVisit` | 120 | one visit's allowance, independent of how many demos fit at once |
+| `voice.dailyTurns` | 2400 | the day's only unit; persisted in `.data/voice-pool.json`, survives restarts (~$2.4/day worst case) |
+| `MAX_SESSIONS` | 10 | simultaneous demos; each is a process with a browser, and typical traffic is one or two |
 | `IDLE_MINUTES` | 10 | a demo nobody watches is stopped and its browser freed |
 | `allowedOrigins` | loopback | a tunnel adds its own through `ALLOWED_ORIGIN` |
 

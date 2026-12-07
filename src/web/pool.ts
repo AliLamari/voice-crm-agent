@@ -8,15 +8,6 @@
 /** Another demo fits only under the cap. */
 export const fits = (live: number, max: number): boolean => live < max;
 
-/**
- * A per-demo ceiling that never adds up to more than the day's wallet. A demo
- * always gets at least one turn, so a wallet smaller than the number of slots
- * cannot be split honestly — the boot log says the share out loud instead.
- */
-export function splitBudget(total: number, demos: number): number {
-  return Math.max(1, Math.floor(total / Math.max(1, demos)));
-}
-
 /** What is left of the day's budget: turns are the only unit. Speech inside an
  *  allowed turn is free, so there is nothing else to count. */
 export type Pool = { turns: number };

@@ -6,7 +6,6 @@ import {
   pickEngine,
   recycle,
   refund,
-  splitBudget,
   type Choice,
   type ChoiceLimits,
   type EngineFacts,
@@ -73,37 +72,26 @@ describe("fits", () => {
   });
 });
 
-describe("splitBudget", () => {
-  test("the wallet is divided evenly", () => {
-    expect(splitBudget(600, 5)).toBe(120);
-    expect(splitBudget(60_000, 5)).toBe(12_000);
+describe("a visit's allowance", () => {
+  // It used to be splitBudget(total, MAX_SESSIONS): raising the session cap
+  // halved every visitor's budget, and ten demos shared out a day built for
+  // five. The allowance is now a constant and the pool only caps the day.
+  test("ten simultaneous visits still each get the full allowance", () => {
+    const perDemo = { turns: 120 };
+    const pool = { turns: 2_400 };
+    const shares = Array.from({ length: 10 }, () => grant(pool, perDemo));
+    expect(shares).toEqual(Array.from({ length: 10 }, () => perDemo));
+    expect(pool).toEqual({ turns: 2_400 - 120 * 10 });
   });
 
-  test("a demo never takes more than its share, however many demos", () => {
-    expect(splitBudget(600, 20)).toBe(30);
-    expect(splitBudget(1_000, 3)).toBe(333);
-  });
-
-  test("a missing or broken demo count still yields a budget", () => {
-    expect(splitBudget(600, 0)).toBe(600);
-    expect(splitBudget(600, 1)).toBe(600);
-    expect(splitBudget(600, -2)).toBe(600);
-  });
-
-  test("a wallet smaller than the slots still gives every demo one turn", () => {
-    expect(splitBudget(0, 5)).toBe(1);
-    expect(splitBudget(3, 5)).toBe(1);
-  });
-
-  test("the shares add up to no more than the wallet", () => {
-    for (const total of [0, 1, 5, 599, 600, 601, 60_000]) {
-      for (const demos of [1, 2, 3, 5, 7]) {
-        const share = splitBudget(total, demos);
-        if (share > 1) expect(share * demos).toBeLessThanOrEqual(total);
-      }
-    }
+  test("the day still runs out for the visitor after the twentieth", () => {
+    const perDemo = { turns: 120 };
+    const pool = { turns: 2_400 };
+    for (let visit = 0; visit < 20; visit += 1) expect(grant(pool, perDemo).turns).toBe(120);
+    expect(grant(pool, perDemo)).toEqual({ turns: 0 });
   });
 });
+
 
 const MINUTE = 60_000;
 const SEC = 1_000;

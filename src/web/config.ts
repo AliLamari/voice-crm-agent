@@ -114,7 +114,16 @@ export const config = {
      * pool still exists as a spam ceiling; the minute window guards a burst.
      */
     turnsPerMinute: count("VOICE_TURNS_PER_MINUTE", 40, 1),
-    dailyTurns: count("VOICE_DAILY_TURNS", 600, 1),
+    /**
+     * What one visit gets, independent of how many demos fit at once. Tying the
+     * allowance to the slot count meant raising the cap halved every visitor's
+     * budget, and the day ran out in the middle of a visit.
+     */
+    turnsPerVisit: count("VOICE_TURNS_PER_VISIT", 120, 1),
+    /** The day's spam ceiling: twenty full visits, far above real traffic. Zero
+     *  is a real value here: it is what the supervisor grants when the pool is
+     *  empty, and silently turning that into a full budget was a hole. */
+    dailyTurns: count("VOICE_DAILY_TURNS", 2_400, 0),
   },
 
   // The socket drives a logged-in CRM, so only these pages may open it. Loopback

@@ -622,14 +622,18 @@ Next, in order:
 - `bun test` — the synthetic gate: revision binding, duplicate consent, the
   yes/no table, the tool loop with a stubbed model, the turn/lease/day budgets.
   No network, no browser.
-- Voice limits, all overridable by env: 40 turns per minute per demo and 600
-  turns per day (`VOICE_TURNS_PER_MINUTE`, `VOICE_DAILY_TURNS`), split into a
-  grant that comes back to the day when the demo ends. One turn is the only
-  unit: speech in and speech out are free inside an allowed turn, because a
-  separate character wallet and a per-process transcription cap only added ways
-  to break the demo. A curious visitor must not hit a cap before they are done;
-  the cap is a wallet guard, not a pace. The day's ledger is the supervisor's
-  (`.data/voice-pool.json`) and survives restarts.
+- Voice limits, all overridable by env: 40 turns per minute per demo, 120 turns
+  per visit (`VOICE_TURNS_PER_VISIT`) and 2400 turns per day
+  (`VOICE_DAILY_TURNS`). The visit allowance is a constant: it does not shrink
+  when the number of simultaneous demos goes up, because tying the two together
+  halved every visitor's budget whenever the cap was raised. One turn is the
+  only unit — speech in and speech out are free inside an allowed turn, since a
+  character wallet and a per-process transcription cap each added a way to break
+  the demo. Unused turns go back to the day when a visit ends. A visitor must
+  never hit a cap before they are done; the cap is a spam guard, not a pace. When
+  the day is spent, Start says so once and returns to the card instead of
+  refusing every line. The ledger is the supervisor's (`.data/voice-pool.json`)
+  and survives restarts.
 - `bun run flow` — the end-to-end drill: create `Voice Test <timestamp>`, correct
   the last name, save behind the confirmation gate, reload the record by id and
   compare every field; then show that a save without a name comes back as a typed
