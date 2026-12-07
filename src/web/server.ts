@@ -1162,7 +1162,12 @@ async function publishSuggestions(): Promise<void> {
 }
 
 /** One spoken or typed user line: transcript, gate, then the model loop. */
-async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, shown = false): Promise<void> {
+async function handleUserTurn(
+  ws: Bun.ServerWebSocket<unknown>,
+  text: string,
+  shown = false,
+  midTurn = false,
+): Promise<void> {
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   if (sessionState !== "live") return tell(ws, notice("notRunning"));
@@ -1213,13 +1218,17 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, sh
       llm,
       toolbox,
       messages: conversation,
-      text: `${clean}\n\n(Answer in ${currentLanguage().name} only, even if this line is in another language.)`,
+      text: `${clean}\n\n(Answer in ${currentLanguage().name} only, even if this line is in another language.${
+        midTurn
+          ? " This line was said while you were working: the steps you already ran are in the conversation, so build on them and do not repeat finished work."
+          : ""
+      })`,
       // Lines from a turn whose page is gone are dropped instead of landing in
       // the new visit's chat.
       say: (kind, text) => (gen === generation ? emit(kind, text) : Promise.resolve()),
-      // A line said during the turn is offered between steps; the model decides
-      // whether to fold it into what is left or finish the current task first.
-      pending: () => pendingLines.splice(0).map((line) => line.text),
+      // A line said during the turn stops it at the next step boundary; it then
+      // runs as the next turn, with the work already done in front of the model.
+      pending: () => pendingLines.length > 0,
     });
     daily.take(dayKey());
     saveUsage();
@@ -1250,22 +1259,30 @@ async function handleUserTurn(ws: Bun.ServerWebSocket<unknown>, text: string, sh
 async function drainQueue(gen: number): Promise<void> {
   // `turnClaim` closes the window between this function starting a turn and
   // `turnBusy` being set inside it: two transcriptions landing together must not
-  // start two turns.
+  // start two turns. A turn that stops at a step boundary puts its line back on
+  // the queue, and the loop below picks it up — the turn's own call to this
+  // function is blocked by the claim it is running under.
   if (turnBusy || turnClaim || gen !== generation) return;
-  const next = pendingLines.shift();
-  if (!next) return;
-  // The line runs on the socket that owns the browser, which is the one that
-  // can take a turn: a line heard on a replaced socket still belongs to the
-  // visitor who is driving.
-  const holder = lease.holder(Date.now());
-  const owner = holder === null ? undefined : [...clients].find((socket) => connectionIds.get(socket) === holder);
-  const ws = owner ?? next.ws;
-  if (ws.readyState !== 1) return drainQueue(gen);
   turnClaim = true;
   try {
-    await handleUserTurn(ws, next.text, true);
+    for (;;) {
+      if (turnBusy || gen !== generation) break;
+      const next = pendingLines.shift();
+      if (!next) break;
+      // The line runs on the socket that owns the browser, which is the one that
+      // can take a turn: a line heard on a replaced socket still belongs to the
+      // visitor who is driving.
+      const holder = lease.holder(Date.now());
+      const owner = holder === null ? undefined : [...clients].find((socket) => connectionIds.get(socket) === holder);
+      const ws = owner ?? next.ws;
+      if (ws.readyState !== 1) continue;
+      await handleUserTurn(ws, next.text, true, true);
+    }
   } finally {
     turnClaim = false;
+    // A line that arrived while the claim was held must not wait for the next
+    // event to be picked up.
+    if (!turnBusy && pendingLines.length && gen === generation) void drainQueue(gen);
   }
 }
 

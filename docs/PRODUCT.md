@@ -258,10 +258,11 @@ is our own.
   the first is still being recognised: nothing is refused with "repeat it in a
   moment".
 - A line said while the agent is working is not lost and not merged: it appears
-  in the chat at once and is acted on either inside the running turn (between two
-  steps, when that is how the demo is configured) or as the next turn. The
-  agent never restarts work it has finished; if the new line contradicts what it
-  was doing, it drops the rest of that and does the new thing.
+  in the chat at once, and the running turn stops at its next step — the tool it
+  had already started is allowed to finish — and answers from there, with the
+  work already done in front of it. The agent never restarts work it has
+  finished; if the new line contradicts what it was doing, it drops the rest of
+  that and does the new thing.
 - While the visitor speaks, their side of the chat shows the same three dots the
   assistant uses: the state line alone was too quiet to notice, and the dots
   start when the speech detector confirms a voice — a knock or a cough never

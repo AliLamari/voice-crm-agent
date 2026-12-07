@@ -30,12 +30,13 @@ export async function runTurn(options: {
   say: Say;
   maxSteps?: number;
   /**
-   * Lines the visitor said while this turn was running, in order. Called after
-   * each batch of tool calls: whatever it returns is put into the conversation
-   * as the visitor's speech, and the model decides on its next step whether to
-   * fold it into what is left or finish the current task first.
+   * Whether the visitor has said something since this turn started. Checked
+   * after each batch of tool calls and before a final answer: true means the
+   * turn stops at that boundary, with the tool results already in the
+   * conversation, and the new line is run as the next turn — the model then sees
+   * what it did and what was said, and decides the rest from both.
    */
-  pending?: () => string[];
+  pending?: () => boolean;
 }): Promise<{ cost: number }> {
   // A guard against a loop, not a budget for the task: an edit needs its own
   // steps on top of navigation, and one value at a time on a settings page needs
@@ -61,22 +62,12 @@ export async function runTurn(options: {
           }
         : {}),
     });
-    // A reply without tool calls is the answer. Before it is said, the line the
-    // visitor said while it was being written is checked: it supersedes an answer
-    // to a question they have already moved past, and saying that answer would
-    // make the correction feel ignored. Only in `step` mode — `end` mode keeps
-    // the old order, so the two can be compared.
+    // A reply without tool calls is the answer. Before it is said, the queue is
+    // checked once more: a line that arrived while the answer was being written
+    // supersedes it, and saying it would answer a question the visitor has
+    // already moved past.
     if (!reply.calls.length) {
-      const late = pending?.() ?? [];
-      if (late.length) {
-        for (const line of late) {
-          messages.push({
-            role: "user",
-            content: `The visitor says, while you were answering: "${line}"\n\n(This is their latest instruction and it takes precedence over the answer you were about to give. Answer it now; do not repeat the answer it replaces.)`,
-          });
-        }
-        continue;
-      }
+      if (pending?.()) return { cost };
       if (reply.text) await say("agent", reply.text);
       return { cost };
     }
@@ -104,15 +95,10 @@ export async function runTurn(options: {
       if (outcome.log) await say(outcome.as ?? "tool", outcome.log);
     }
 
-    // A step boundary is the only safe place to change the plan: the tool that
-    // was running has finished, and nothing is half-done. What the visitor said
-    // meanwhile arrives here, not as a separate turn after the answer.
-    for (const line of pending?.() ?? []) {
-      messages.push({
-        role: "user",
-        content: `The visitor says, while you are working: "${line}"\n\n(This is their latest instruction and it takes precedence over anything still open from the earlier line. Do it now, or adjust the steps that are left to it; never redo a step that is finished. If it truly can wait, finish the current step and say what comes next.)`,
-      });
-    }
+    // A step boundary is the only safe place to stop: the tool that was running
+    // has finished and nothing is half-done. The turn ends here, and the line the
+    // visitor said meanwhile runs next, with these tool results in front of it.
+    if (pending?.()) return { cost };
   }
 
   // Not the model's words: a turn that ran long is stopped, and the next line

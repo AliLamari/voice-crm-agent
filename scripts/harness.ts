@@ -32,8 +32,10 @@ export async function startViewer(options: { port: number; profile: string }): P
   // `bun src/web/server.ts`, not `bun run`: one process, so SIGKILL frees the port.
   const server = Bun.spawn([process.execPath, "src/web/server.ts"], {
     env: { ...process.env, PORT: String(options.port), BROWSER_PROFILE: options.profile },
-    stdout: "ignore",
-    stderr: "ignore",
+    // `HARNESS_LOGS=1` shows the server's own lines, which is the only way to
+    // tell a refusal from a turn that ran and said nothing.
+    stdout: process.env.HARNESS_LOGS ? "inherit" : "ignore",
+    stderr: process.env.HARNESS_LOGS ? "inherit" : "ignore",
   });
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (await fetch(base).then((response) => response.ok).catch(() => false)) break;
