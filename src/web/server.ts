@@ -1432,6 +1432,16 @@ try {
         return new Response(helper, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
 
+      // The technical notes a reviewer is asked for. Never cached: a stale copy
+      // is a document that contradicts the build it describes.
+      if (pathname === "/notes.pdf") {
+        const notes = Bun.file(`${import.meta.dir}/public/notes.pdf`);
+        if (!(await notes.exists())) return new Response("not found", { status: 404 });
+        return new Response(notes, {
+          headers: { "content-type": "application/pdf", "cache-control": "no-store" },
+        });
+      }
+
       if (pathname.startsWith("/vendor/vad/")) {
         const entry = VENDOR_VAD[pathname.slice("/vendor/vad/".length)];
         if (!entry) return new Response("not found", { status: 404 });

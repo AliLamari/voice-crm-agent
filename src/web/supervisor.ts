@@ -525,6 +525,16 @@ const server = Bun.serve<SocketData>({
       return new Response(font, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=86400" } });
     }
 
+    // The technical notes a reviewer is asked for. Served here because this is
+    // the public entry; a demo engine is not spawned for a file.
+    if (pathname === "/notes.pdf") {
+      const notes = Bun.file(`${import.meta.dir}/public/notes.pdf`);
+      if (!(await notes.exists())) return new Response("not found", { status: 404 });
+      return new Response(notes, {
+        headers: { "content-type": "application/pdf", "cache-control": "no-store" },
+      });
+    }
+
     const page = await indexHtml();
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   },

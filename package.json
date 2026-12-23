@@ -7,6 +7,7 @@
     "start": "bun run src/web/supervisor.ts",
     "smoke": "bun run src/web/server.ts --smoke",
     "snapshot": "bun run scripts/snapshot.ts",
+    "notes": "bun run scripts/notes.ts",
     "measure": "bun run scripts/measure.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",

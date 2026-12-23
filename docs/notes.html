@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voice agent on a real CRM — technical notes</title>
+    <style>
+      @page { size: A4; margin: 18mm 17mm; }
+      html { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; line-height: 1.52; color: #1a1a1a; }
+      body { margin: 0; }
+      h1 { font-size: 19pt; margin: 0 0 4pt; }
+      h2 { font-size: 12pt; margin: 16pt 0 5pt; border-bottom: 0.5pt solid #bbb; padding-bottom: 2pt; }
+      h3 { font-size: 10pt; margin: 10pt 0 3pt; }
+      p, ul, ol { margin: 0 0 6pt; }
+      ul, ol { padding-left: 16pt; }
+      li { margin-bottom: 2pt; }
+      code { font-family: Menlo, monospace; font-size: 8.5pt; }
+      table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; }
+      th, td { text-align: left; vertical-align: top; padding: 3pt 8pt 3pt 0; border-bottom: 0.5pt solid #ddd; }
+      td:first-child { width: 22%; font-family: Menlo, monospace; font-size: 8.5pt; }
+      pre { font-family: Menlo, monospace; font-size: 8pt; background: #f4f4f2; padding: 6pt 8pt; white-space: pre-wrap; margin: 4pt 0 8pt; }
+      .sub { color: #555; font-size: 10pt; margin-bottom: 2pt; }
+      .meta { color: #555; font-size: 9pt; margin-bottom: 10pt; }
+      footer { margin-top: 14pt; border-top: 0.5pt solid #bbb; padding-top: 4pt; font-size: 8.5pt; color: #555; }
+    </style>
+  </head>
+  <body>
+    <!-- Source of /notes.pdf, printed by `bun run notes`. Figures are measured
+         from the code, not estimated. -->
+    <h1>Voice agent on a real CRM</h1>
+    <p class="sub">Technical notes: how it's built, how it reads the screen, and what to expect.</p>
+    <p class="meta">cedric-demo.lamari.me · EspoCRM in a browser · 7 December 2026</p>
+
+    <h2>1. What it is</h2>
+    <p>
+      Open the page, ask it to find a contact, and the CRM on screen starts moving by itself. A model is driving a real EspoCRM in
+      a real browser on my server. There's no recording and no mock behind it. When it tells you something about a record, it
+      read that from the page a moment ago, not from memory.
+    </p>
+    <p>
+      You can talk or type, in one of eight languages, and it answers in the same one. Before it saves or deletes anything, it
+      asks out loud and waits for your yes. Your voice isn't stored. Up to ten people can use the demo at once, and each gets
+      their own browser and conversation.
+    </p>
+
+    <h2>2. Stack</h2>
+    <p>
+      Each visitor gets their own process and their own Chromium, with a small supervisor in front. The front end is plain HTML,
+      CSS and JavaScript, with no build step.
+    </p>
+    <table>
+      <tbody>
+        <tr><td>Runtime</td><td>Bun 1.4 + TypeScript.</td></tr>
+        <tr><td>Browser</td><td>Playwright with Chromium, server-side, one page per demo. It's the only thing that touches the CRM.</td></tr>
+        <tr><td>Picture</td><td>CDP screencast → WebCodecs VP9 encode (in a helper page) → WebSocket → VP9 decode in the viewer → <code>&lt;canvas&gt;</code>. 1440×900, 8 Mbit/s.</td></tr>
+        <tr><td>Transport</td><td>One WebSocket per visitor for input, audio, video, events and session state.</td></tr>
+        <tr><td>Models</td><td>OpenRouter: <code>anthropic/claude-haiku-5.5</code> for the agent and suggestions, <code>openai/gpt-4o-mini-transcribe</code> for speech in, <code>elevenlabs/eleven-flash-v2.5</code> for speech out.</td></tr>
+        <tr><td>Voice in</td><td>Silero VAD in the browser (<code>@ricky0123/vad-web</code>, onnxruntime-web). An utterance is cut on silence and sent as Opus.</td></tr>
+        <tr><td>Hosting</td><td>One VPS, a systemd unit, Cloudflare Tunnel. No database; counters are JSON files in <code>.data/</code>.</td></tr>
+      </tbody>
+    </table>
+    <p>Two choices need explaining.</p>
+    <p>
+      <strong>Why not WebRTC.</strong> WebRTC is built for continuous live video, and it comes with negotiation, a peer
+      connection per viewer and a TURN relay when the network is locked down. This screen is a form that stays still until the
+      agent does something, so I send frames over the WebSocket the page already has. The delay you notice comes from the model
+      (0.5–2 seconds per step). The transport adds milliseconds.
+    </p>
+    <p>
+      <strong>Why not send JPEGs.</strong> The screencast gives JPEG at quality 90. One contacts-list frame measured 157 KB, which
+      at 20 frames a second is about 25 Mbit/s. So a helper page inside the same browser encodes VP9 with WebCodecs instead. The
+      viewer gets a keyframe when it joins and only the changes after that, capped at 8 Mbit/s. While the page is still, nothing
+      is sent.
+    </p>
+
+    <h2>3. One turn, start to finish</h2>
+    <ol>
+      <li><strong>You speak or type.</strong> The browser detects the end of your sentence, sends it, and it gets transcribed. Typed and spoken input meet at the same point.</li>
+      <li><strong>The turn is counted</strong> against the visit's allowance before any model call. A refused turn costs nothing.</li>
+      <li><strong>The model gets its input:</strong> your message, the conversation so far, a map of the app (about 100 sections, one line each) and its tools. The prompt tells it to act rather than narrate.</li>
+      <li><strong>It reads the page</strong> before answering about it or acting on it (see section 4).</li>
+      <li><strong>It acts,</strong> one tool at a time (open, search, type, click, point, save, delete), and looks at the page again after each one.</li>
+      <li><strong>It replies</strong> in a sentence or two about what happened, and points at the spot on screen.</li>
+      <li><strong>The reply is spoken.</strong> The turn ends when you've heard it.</li>
+    </ol>
+    <p>
+      If you say something while it's working, your line isn't dropped or queued. It joins the current turn and interrupts it at
+      the next step, which is usually what you wanted.
+    </p>
+
+    <h2>4. How the agent reads the interface</h2>
+    <p>
+      Reading is a single pass over the DOM that returns a typed snapshot. It's written against EspoCRM's own markup
+      (<code>.list-row</code>, <code>td.cell[data-name]</code>, <code>.field</code>, <code>[data-action]</code>) and only reports
+      what's there. Where the layout says nothing, the snapshot says nothing.
+    </p>
+<pre>{
+  route: "#Contact", kind: "list", columns: ["Name", "Account", "Email"],
+  rows: [{ id: "r3", key: "64f9…", label: "Frederick Devine", cells: { … } }],
+  total: 27,
+  fields: [{ id: "f2", name: "lastName", label: "Last Name", type: "text", value: "Devine" }],
+  actions: [{ id: "a1", label: "Create Contact", role: "create", where: "page" }],
+  messages: [], digest: ["…the page's own words, when structure says nothing…"]
+}</pre>
+    <p>
+      The page type comes from structure, not from a model. A record has fields, a list has columns and rows, a dashboard has
+      neither. So "this is a list of 27 contacts" comes from the page and isn't a guess.
+    </p>
+    <p>
+      The model refers to controls by short handle and never by selector. Fields, buttons and rows are numbered in DOM order
+      (<code>f2</code>, <code>a1</code>, <code>r3</code>), and re-reading an unchanged page gives the same handles. Before acting,
+      the server checks that the handle still points at the same thing. If the page changed in the meantime, the action is refused
+      rather than landing in the wrong box.
+    </p>
+    <p>
+      A list reports its own total ("1–8 / 27"), not just the eight rows that fit on screen. Otherwise "how many?" would get the
+      answer "eight". Validation errors, dialogs and 403/404 pages are passed along as text, so a refusal gets reported rather than
+      guessed at. Size caps keep one page inside one prompt: 60 rows × 4 cells, 40 fields, 80 actions, and a 3,000-character
+      digest for screens that are mostly prose.
+    </p>
+
+    <h2>5. How it acts</h2>
+    <p>It does everything by pressing something a person could press.</p>
+    <ul>
+      <li><strong>navigate:</strong> opens a section by name, resolved against the site map. An ambiguous name is refused.</li>
+      <li><strong>readPage:</strong> returns the snapshot above, plus the section's purpose and whether saving is allowed right now.</li>
+      <li><strong>searchList:</strong> filters the list on screen and reads the matches. An empty query clears the filter.</li>
+      <li><strong>type:</strong> writes into a field by handle: text, number, checkbox, select option, or an existing record's name for a lookup.</li>
+      <li><strong>click:</strong> presses a button, a link, a dropdown toggle or a row (which opens the record).</li>
+      <li><strong>submit:</strong> presses save and reports the app's answer. Only for a draft you confirmed.</li>
+      <li><strong>verify:</strong> reopens the record it just saved and reports which values it actually shows.</li>
+      <li><strong>remove:</strong> deletes the open record. Only right after you confirmed deleting that record.</li>
+      <li><strong>confirmDuplicate:</strong> answers the app's duplicate prompt with "Create". Only after you agree.</li>
+      <li><strong>highlight:</strong> rings an area for a few seconds without touching it.</li>
+      <li><strong>lookupSection:</strong> answers "what is this section for?" from the site map, without reading the screen.</li>
+      <li><strong>inaudible:</strong> says it couldn't make out what you said and asks again, instead of acting on a fragment.</li>
+    </ul>
+    <p>
+      Saving is what people reasonably worry about, so the server enforces it and the prompt isn't trusted to. Typing into a form
+      opens a draft, and submit is refused until your own words confirm that draft. "Change the billing city to Kassel and save
+      it" counts as one instruction, so the permission to save carries through the typing it authorises. A plain "no" cancels it.
+      Deleting needs its own confirmation for that exact record.
+    </p>
+    <p>
+      "Show me where X is" is different from "open X", and the agent is held to that. Showing has to end in a highlight, never in a
+      click that opens the record. The arrow, the click ripple and the ring are drawn inside the CRM page itself, so they show up
+      in the stream exactly where the agent is looking.
+    </p>
+
+    <h2>6. Voice</h2>
+    <p>
+      The microphone stays in your browser, and the demo only receives a sentence once you've stopped talking. The browser watches
+      the audio level and cuts the recording when you pause, so no cloud service is involved in deciding you're done.
+    </p>
+    <p>
+      After that it follows the same path as typing: the clip becomes text, the text becomes a turn, and the answer is spoken
+      back. The turn ends when you've heard the answer, so a spoken turn takes a few seconds longer than a typed one. You can mute
+      the voice for a visit, but the greeting always plays, so a muted demo never starts in silence.
+    </p>
+    <p>
+      Nothing is kept. The audio is transcribed and dropped, the transcript exists only in the conversation on screen, and no
+      recording ever reaches disk. If the microphone isn't available, the demo says so once and carries on with typing.
+    </p>
+
+    <h2>Known limits</h2>
+    <p>
+      Read-only values are cut at 140 characters. You won't notice on ordinary fields, but a knowledge base article with a
+      10,000-character HTML body gets cut. In that case the agent says it's truncated instead of inventing a summary.
+    </p>
+    <p>
+      The CRM viewport is 1440×900, so on a 1440p screen the picture is scaled up and text looks a bit soft. A wider stream would
+      cost bandwidth and CPU, so it can't be fixed with CSS.
+    </p>
+
+    <footer>Technical notes · Voice agent on a real CRM · https://cedric-demo.lamari.me</footer>
+  </body>
+</html>
